@@ -10,8 +10,7 @@ def render(template, context, *, using):
 
 
 def _merge_text(tokens):
-    # Django splits text at each tag inside a verbatim block,
-    # and rusty restarts text after an unclosed tag. Both render the same.
+    # Django splits text at each tag inside a verbatim block, rusty lexes it as one token.
     merged = []
     for token_type, source in tokens:
         if token_type == "TEXT" and merged and merged[-1][0] == "TEXT":
@@ -27,7 +26,7 @@ def assert_same_tokens(template):
         (token.token_type.name, template[slice(*token.position)])
         for token in DebugLexer(template).tokenize()
     ]
-    assert _merge_text(_lex(template)) == _merge_text(django)
+    assert _lex(template) == _merge_text(django)
 
 
 class BrokenDunderStr:
