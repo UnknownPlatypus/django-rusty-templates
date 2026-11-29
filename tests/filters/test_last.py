@@ -24,6 +24,18 @@ from django.utils.safestring import mark_safe
             id="last02_autoescape_off",
         ),
         pytest.param(
+            "{{ a|last }} {{ b|safe|last }}",
+            {"a": mark_safe("a&"), "b": "a&"},
+            "& &",
+            id="last_safe_string",
+        ),
+        pytest.param(
+            "{{ 'a&'|last }} {{ b|lower|last }} {{ ''|last }}",
+            {"b": "A&"},
+            "& &amp; ",
+            id="last_rust_string",
+        ),
+        pytest.param(
             "{% autoescape off %}{{ a|last }}{% endautoescape %}",
             {"a": []},
             "",
