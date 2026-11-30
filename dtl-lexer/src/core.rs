@@ -104,14 +104,6 @@ impl<'t> Lexer<'t> {
         Token::text(at)
     }
 
-    fn lex_text_to_end(&mut self) -> Token {
-        let len = self.rest.len();
-        let at = (self.byte, len);
-        self.byte += len;
-        self.rest = "";
-        Token::text(at)
-    }
-
     fn lex_tag(&mut self, end_tag: EndTag) -> Token {
         let end_str = match end_tag {
             EndTag::Variable => "}}",
@@ -139,40 +131,33 @@ impl<'t> Lexer<'t> {
         }
     }
 
+    fn lex_token(&mut self) -> Token {
+        match self.rest.get(..START_TAG_LEN) {
+            Some("{{") => self.lex_tag(EndTag::Variable),
+            Some("{%") => self.lex_tag(EndTag::Tag),
+            Some("{#") => self.lex_tag(EndTag::Comment),
+            _ => self.lex_text(0),
+        }
+    }
+
     fn lex_verbatim(&mut self, verbatim: &'t str) -> Token {
         self.verbatim = None;
-
-        let mut index = 0;
-        loop {
-            let Some(start) = self.rest[index..].find("{%").map(|n| index + n) else {
-                return self.lex_text_to_end();
-            };
-            let inner_start = start + START_TAG_LEN;
-            let Some(end) = self.rest[inner_start..].find("%}").map(|n| inner_start + n) else {
-                return self.lex_text_to_end();
-            };
-            let inner = &self.rest[inner_start..end];
-            if inner.contains('\n') {
-                index = inner_start;
-                continue;
+        // Lex tokens as usual, like Django, so a variable or comment spanning the end tag hides it.
+        let start = self.byte;
+        while !self.rest.is_empty() {
+            let (byte, rest) = (self.byte, self.rest);
+            let token = self.lex_token();
+            if token.kind == TokenKind::Tag
+                && trim(token.content(self.template)).strip_prefix("end") == Some(verbatim)
+            {
+                if byte == start {
+                    return token;
+                }
+                (self.byte, self.rest) = (byte, rest);
+                break;
             }
-            if trim(inner).strip_prefix("end") != Some(verbatim) {
-                index = end + END_TAG_LEN;
-                continue;
-            }
-            if start == 0 {
-                // Return the endverbatim tag since we have no text
-                let tag_len = end + END_TAG_LEN;
-                let at = (self.byte, tag_len);
-                self.byte += tag_len;
-                self.rest = &self.rest[tag_len..];
-                return Token::tag(at);
-            }
-            self.rest = &self.rest[start..];
-            let at = (self.byte, start);
-            self.byte += start;
-            return Token::text(at);
         }
+        Token::text((start, self.byte - start))
     }
 }
 
@@ -184,25 +169,16 @@ impl Iterator for Lexer<'_> {
             return None;
         }
         Some(match self.verbatim {
-            None => match self.rest.get(..START_TAG_LEN) {
-                Some("{{") => self.lex_tag(EndTag::Variable),
-                Some("{%") => {
-                    let tag = self.lex_tag(EndTag::Tag);
-                    if let Token {
-                        kind: TokenKind::Tag,
-                        ..
-                    } = tag
-                    {
-                        let verbatim = trim(tag.content(self.template));
-                        if verbatim == "verbatim" || verbatim.starts_with("verbatim ") {
-                            self.verbatim = Some(verbatim);
-                        }
+            None => {
+                let token = self.lex_token();
+                if token.kind == TokenKind::Tag {
+                    let verbatim = trim(token.content(self.template));
+                    if verbatim == "verbatim" || verbatim.starts_with("verbatim ") {
+                        self.verbatim = Some(verbatim);
                     }
-                    tag
                 }
-                Some("{#") => self.lex_tag(EndTag::Comment),
-                _ => self.lex_text(0),
-            },
+                token
+            }
             Some(verbatim) => self.lex_verbatim(verbatim),
         })
     }
