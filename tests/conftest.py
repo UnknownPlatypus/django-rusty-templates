@@ -3,6 +3,7 @@ from django.template import engines, TemplateSyntaxError
 from django.template.backends.django import DjangoTemplates
 
 from django_rusty_templates import RustyTemplates
+from tests.utils import assert_same_tokens
 
 all_engines = pytest.fixture(params=["rusty", "django"])
 all_engines_nocache = pytest.fixture(params=["rusty_nocache", "django_nocache"])
@@ -37,6 +38,8 @@ def assert_render(template_engine):
     """
 
     def assert_render_template(template, context, expected, request=None):
+        if isinstance(template_engine, RustyTemplates):
+            assert_same_tokens(template)
         template = template_engine.from_string(template)
         assert template.render(context, request) == expected
 
@@ -46,6 +49,8 @@ def assert_render(template_engine):
 @pytest.fixture
 def render_output(template_engine):
     def render_template_output(template, context, request=None):
+        if isinstance(template_engine, RustyTemplates):
+            assert_same_tokens(template)
         template = template_engine.from_string(template)
         return template.render(context, request)
 
@@ -74,6 +79,8 @@ def assert_parse_error(request):
         exception=TemplateSyntaxError,
         rusty_exception=None,
     ):
+        if request.param == "rusty":
+            assert_same_tokens(template)
         message = django_message if request.param == "django" else rusty_message
         exception = (
             rusty_exception
@@ -112,6 +119,8 @@ def assert_render_error(request):
         rusty_exception=None,
         request_factory=None,
     ):
+        if request.param == "rusty":
+            assert_same_tokens(template)
         message = django_message if request.param == "django" else rusty_message
         exception = (
             rusty_exception
