@@ -5,40 +5,29 @@ pub fn float_to_string(f: f64) -> String {
     if f.is_nan() {
         return "nan".to_string();
     }
-    if f.is_infinite() {
-        return if f > 0.0 { "inf" } else { "-inf" }.to_string();
-    }
-    let sign = if f.is_sign_negative() { "-" } else { "" };
-    let f = f.abs();
-    // `{:e}` finds the shortest digit count but rounds exact ties up,
-    // `{:.N$e}` rounds them to even like Python, so redo the digits at that precision.
-    let shortest = format!("{f:e}");
-    let mantissa_len = shortest
-        .find('e')
-        .expect("scientific notation has an exponent");
-    // Digits after the mantissa's point: 2 for "7.25", 0 for "5".
-    let precision = mantissa_len.saturating_sub(2);
-    let nearest = format!("{f:.precision$e}");
-    let scientific = if nearest.parse() == Ok(f) {
+    // `{:?}` picks Python's digits and notation, but rounds exact ties up.
+    let shortest = format!("{f:?}");
+    let fraction = shortest
+        .split_once('.')
+        .map_or("", |(_, fraction)| fraction);
+    let precision = fraction.find('e').unwrap_or(fraction.len());
+    // A fixed precision rounds ties to even like Python.
+    let nearest = if shortest.contains('e') {
+        format!("{f:.precision$e}")
+    } else {
+        format!("{f:.precision$}")
+    };
+    let repr = if nearest.parse() == Ok(f) {
         nearest
     } else {
         shortest
     };
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .expect("scientific notation has an exponent");
-    let exponent: i32 = exponent.parse().expect("the exponent is an integer");
-    if !(-4..16).contains(&exponent) {
-        return format!("{sign}{mantissa}e{exponent:+03}");
-    }
-    let digits = mantissa.replace('.', "");
-    match usize::try_from(exponent + 1) {
-        Ok(point @ 1..) if digits.len() <= point => format!("{sign}{digits:0<point$}.0"),
-        Ok(point @ 1..) => format!("{sign}{}.{}", &digits[..point], &digits[point..]),
-        _ => {
-            let width = digits.len() + exponent.unsigned_abs() as usize - 1;
-            format!("{sign}0.{digits:0>width$}")
+    match repr.split_once('e') {
+        Some((mantissa, exponent)) => {
+            let exponent: i32 = exponent.parse().expect("the exponent is an integer");
+            format!("{mantissa}e{exponent:+03}")
         }
+        None => repr,
     }
 }
 
@@ -118,11 +107,9 @@ mod tests {
         use proptest::prelude::*;
 
         Python::initialize();
-        // Exact ties between two shortest candidates need few fractional bits.
-        let tie_prone = (0.0..16.0, 0..8).prop_map(|(exponent, bits): (f64, i32)| {
-            let scale = f64::from(1 << bits);
-            (10f64.powf(exponent) * scale).round() / scale
-        });
+        // Exact ties are odd multiples of a power of two, and powers of two have uneven neighbours.
+        let tie_prone = (any::<u32>(), 0..32u32, 0..64i32)
+            .prop_map(|(k, shift, n)| f64::from(k >> shift) * 2f64.powi(-n));
         proptest!(|(f in prop_oneof![any::<f64>(), tie_prone])| {
             Python::attach(|py| {
                 let expected = PyFloat::new(py, f).str().unwrap().to_string();
