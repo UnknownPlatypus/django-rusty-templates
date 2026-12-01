@@ -722,7 +722,7 @@ impl ResolveFilter for EscapeFilter {
                 Cow::Owned(encoded)
             }
             Content::Int(n) => Cow::Owned(n.to_string()),
-            Content::Float(n) => Cow::Owned(n.to_string()),
+            Content::Float(n) => Cow::Owned(python_compat::float_to_string(n)),
             Content::Py(PyContent {
                 content: object,
                 at,
@@ -970,7 +970,7 @@ impl ResolveFilter for SafeFilter {
         let content = match content {
             Content::String(content) => content.into_raw(),
             Content::Int(n) => Cow::Owned(n.to_string()),
-            Content::Float(n) => Cow::Owned(n.to_string()),
+            Content::Float(n) => Cow::Owned(python_compat::float_to_string(n)),
             Content::Py(PyContent {
                 content: object,
                 at,
@@ -1052,7 +1052,7 @@ impl ResolveFilter for SlugifyFilter {
             }
             // Int and Float requires no slugify, we only need to turn it into a string.
             Content::Int(content) => content.to_string().into_content(),
-            Content::Float(content) => content.to_string().into_content(),
+            Content::Float(content) => python_compat::float_to_string(content).into_content(),
             Content::String(content) => content.map_content(slugify),
             Content::Bool(true) => "true".as_content(),
             Content::Bool(false) => "false".as_content(),

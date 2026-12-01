@@ -20,6 +20,7 @@ use crate::error::{
     AnnotatePyErr, ArgumentDoesNotExist, InnerVariableDoesNotExist, PyRenderError, RenderError,
 };
 use crate::parse::{Node, TagElement};
+use crate::python_compat::float_to_string;
 use crate::types::Argument;
 use crate::types::ArgumentType;
 //use crate::types::BlockSuper;
@@ -456,7 +457,7 @@ impl Render for Node {
             }
             Self::TranslatedText(_text) => todo!(),
             Self::Int(n) => Ok(n.to_string().into()),
-            Self::Float(f) => Ok(f.to_string().into()),
+            Self::Float(f) => Ok(float_to_string(*f).into()),
             Self::Tag(tag) => tag.render(py, template, template_name, context, string_if_invalid),
             Self::Variable(variable) => {
                 variable.render(py, template, template_name, context, string_if_invalid)

@@ -20,6 +20,32 @@ def test_render_float(assert_render):
     assert_render(template=template, context={"1.2": 2}, expected="1.2")
 
 
+@pytest.mark.parametrize(
+    "template,expected",
+    [
+        ("{{ 1.0 }}", "1.0"),
+        ("{{ 1e15 }}", "1000000000000000.0"),
+        ("{{ 0.0001 }}", "0.0001"),
+        ("{{ 728481254831227.25 }}", "728481254831227.2"),
+        ("{{ var|default:1.0 }}", "1.0"),
+        ("{{ var|default:1e16|lower }}", "1e+16"),
+        ("{{ var|default:1e16|escape }}", "1e+16"),
+        ("{{ var|default:1e16|safe }}", "1e+16"),
+    ],
+)
+def test_render_float_like_python(assert_render, template, expected):
+    assert_render(template=template, context={}, expected=expected)
+
+
+@pytest.mark.parametrize(
+    "template,context", [("{{ 1e16 }}", {}), ("{{ f }}", {"f": 1e16})]
+)
+def test_render_float_localized(assert_render, template_engine, template, context):
+    if template_engine.name == "rusty":
+        pytest.xfail("Rendered numbers are not localized yet")
+    assert_render(template=template, context=context, expected="10000000000000000")
+
+
 def test_render_negative_int(assert_render):
     template = "{{ -1 }}"
     assert_render(template=template, context={"-1": 2}, expected="-1")

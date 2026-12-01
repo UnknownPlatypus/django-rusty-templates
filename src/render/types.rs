@@ -23,6 +23,7 @@ use crate::error::{
 };
 use crate::loaders::Origin;
 use crate::parse::{Block, CycleId};
+use crate::python_compat::float_to_string;
 use crate::render::FileName;
 use crate::template::django_rusty_templates::{Engine, Template, get_template, select_template};
 use crate::utils::PyResultMethods;
@@ -589,7 +590,7 @@ impl<'t, 'py> Content<'t, 'py> {
                 resolve_python(py, content, at, template, context)?
             }
             Self::String(content) => content,
-            Self::Float(content) => return Ok(content.to_string().into()),
+            Self::Float(content) => return Ok(float_to_string(content).into()),
             Self::Int(content) => return Ok(content.to_string().into()),
             Self::Bool(true) => return Ok(Cow::Borrowed("True")),
             Self::Bool(false) => return Ok(Cow::Borrowed("False")),
@@ -605,7 +606,7 @@ impl<'t, 'py> Content<'t, 'py> {
     ) -> PyResult<ContentString<'t>> {
         Ok(match self {
             Self::String(content) => content,
-            Self::Float(content) => ContentString::String(content.to_string().into()),
+            Self::Float(content) => ContentString::String(float_to_string(content).into()),
             Self::Int(content) => ContentString::String(content.to_string().into()),
             Self::Py(PyContent { content, at }) => {
                 return resolve_python(py, content, at, template, context);
