@@ -2,13 +2,10 @@ use miette::{Diagnostic, SourceSpan};
 use thiserror::Error;
 use unicode_xid::UnicodeXID;
 
-use crate::common::{
-    LexerError, get_all_at, lex_numeric, lex_text, lex_translated, lex_variable, text_content_at,
-    translated_text_content_at,
-};
-use crate::python_compat::{NextChar, is_whitespace, trim_start};
+use crate::common::{LexerError, get_all_at, text_content_at, translated_text_content_at};
+use crate::python_compat::is_whitespace;
 use crate::tag::TagParts;
-use crate::tag::common::TagElementKind;
+use crate::tag::common::{TagElementKind, lex_tag_element};
 use crate::types::{At, TemplateString};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,62 +66,6 @@ impl<'t> TagElementKwargLexer<'t> {
         }
     }
 
-    fn lex_numeric(&mut self, kwarg: Option<At>) -> TagElementKwargToken {
-        let (at, rest, offset) = lex_numeric(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        TagElementKwargToken {
-            at,
-            kind: TagElementKind::Numeric,
-            kwarg,
-        }
-    }
-
-    fn lex_text(
-        &mut self,
-        chars: &mut std::str::Chars,
-        end: char,
-        kwarg: Option<At>,
-    ) -> Result<TagElementKwargToken, TagElementKwargLexerError> {
-        match lex_text(self.rest, self.offset, chars, end) {
-            Ok((at, rest, offset)) => {
-                self.rest = rest;
-                self.offset = offset;
-                Ok(TagElementKwargToken {
-                    kind: TagElementKind::Text,
-                    at,
-                    kwarg,
-                })
-            }
-            Err(e) => {
-                self.rest = "";
-                Err(e.into())
-            }
-        }
-    }
-
-    fn lex_translated(
-        &mut self,
-        chars: &mut std::str::Chars,
-        kwarg: Option<At>,
-    ) -> Result<TagElementKwargToken, TagElementKwargLexerError> {
-        match lex_translated(self.rest, self.offset, chars) {
-            Ok((at, rest, offset)) => {
-                self.rest = rest;
-                self.offset = offset;
-                Ok(TagElementKwargToken {
-                    kind: TagElementKind::TranslatedText,
-                    at,
-                    kwarg,
-                })
-            }
-            Err(e) => {
-                self.rest = "";
-                Err(e.into())
-            }
-        }
-    }
-
     fn lex_kwarg(&mut self) -> Option<At> {
         let index = self.rest.find('=')?;
         match self.rest.find(|c: char| !c.is_xid_continue()) {
@@ -135,38 +76,6 @@ impl<'t> TagElementKwargLexer<'t> {
         self.rest = &self.rest[index + 1..];
         self.offset += index + 1;
         Some(at)
-    }
-
-    fn lex_variable_or_filter(&mut self, kwarg: Option<At>) -> TagElementKwargToken {
-        let (at, rest, offset) = lex_variable(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        TagElementKwargToken {
-            kind: TagElementKind::Variable,
-            at,
-            kwarg,
-        }
-    }
-
-    fn lex_remainder(
-        &mut self,
-        token: Result<TagElementKwargToken, TagElementKwargLexerError>,
-    ) -> Result<TagElementKwargToken, TagElementKwargLexerError> {
-        let remainder = self.rest.next_whitespace();
-        match remainder {
-            0 => {
-                let rest = trim_start(self.rest);
-                self.offset += self.rest.len() - rest.len();
-                self.rest = rest;
-                token
-            }
-            n => {
-                self.rest = "";
-                let at = (self.offset, n).into();
-                let err = LexerError::InvalidRemainder { at };
-                Err(err.into())
-            }
-        }
     }
 }
 
@@ -180,32 +89,25 @@ impl Iterator for TagElementKwargLexer<'_> {
 
         let kwarg = self.lex_kwarg();
 
-        let mut chars = self.rest.chars();
-        let next = match chars.next() {
-            Some(next) if !is_whitespace(next) => next,
-            _ => {
+        if self.rest.chars().next().is_none_or(is_whitespace) {
+            self.rest = "";
+            let at = kwarg.expect("kwarg is Some or we'd already have exited");
+            let at = (at.0, at.1 + 1).into();
+            return Some(Err(TagElementKwargLexerError::IncompleteKeywordArgument {
+                at,
+            }));
+        }
+        Some(match lex_tag_element(self.rest, self.offset) {
+            Ok((kind, at, rest, offset)) => {
+                self.rest = rest;
+                self.offset = offset;
+                Ok(TagElementKwargToken { at, kind, kwarg })
+            }
+            Err(e) => {
                 self.rest = "";
-                let at = kwarg.expect("kwarg is Some or we'd already have exited");
-                let at = (at.0, at.1 + 1).into();
-                return Some(Err(TagElementKwargLexerError::IncompleteKeywordArgument {
-                    at,
-                }));
+                Err(e.into())
             }
-        };
-        let token = match next {
-            '_' => {
-                if chars.next() == Some('(') {
-                    self.lex_translated(&mut chars, kwarg)
-                } else {
-                    Ok(self.lex_variable_or_filter(kwarg))
-                }
-            }
-            '"' => self.lex_text(&mut chars, '"', kwarg),
-            '\'' => self.lex_text(&mut chars, '\'', kwarg),
-            '0'..='9' | '-' => Ok(self.lex_numeric(kwarg)),
-            _ => Ok(self.lex_variable_or_filter(kwarg)),
-        };
-        Some(self.lex_remainder(token))
+        })
     }
 }
 

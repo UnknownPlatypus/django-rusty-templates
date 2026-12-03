@@ -1,19 +1,9 @@
 use crate::TemplateContent;
-use crate::common::{
-    LexerError, lex_numeric, lex_text, lex_translated, lex_variable, text_content_at,
-    translated_text_content_at,
-};
-use crate::python_compat::{NextChar, trim_start};
+use crate::common::{LexerError, text_content_at, translated_text_content_at};
+use crate::python_compat::NextChar;
 use crate::tag::TagParts;
+use crate::tag::common::{TagElementKind, lex_tag_element};
 use crate::types::{At, TemplateString};
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum IfConditionAtom {
-    Numeric,
-    Text,
-    TranslatedText,
-    Variable,
-}
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum IfConditionOperator {
@@ -33,7 +23,7 @@ pub enum IfConditionOperator {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum IfConditionKind {
-    Atom(IfConditionAtom),
+    Atom(TagElementKind),
     Operator(IfConditionOperator),
     Not,
 }
@@ -47,8 +37,8 @@ pub struct IfConditionToken {
 impl IfConditionToken {
     pub fn content_at(&self) -> At {
         match self.kind {
-            IfConditionKind::Atom(IfConditionAtom::Text) => text_content_at(self.at),
-            IfConditionKind::Atom(IfConditionAtom::TranslatedText) => {
+            IfConditionKind::Atom(TagElementKind::Text) => text_content_at(self.at),
+            IfConditionKind::Atom(TagElementKind::TranslatedText) => {
                 translated_text_content_at(self.at)
             }
             _ => self.at,
@@ -76,97 +66,18 @@ impl<'t> IfConditionLexer<'t> {
     }
 
     fn lex_condition(&mut self) -> Result<IfConditionToken, LexerError> {
-        let mut chars = self.rest.chars();
-        let token = match chars.next().expect("self.rest is not empty") {
-            '_' => {
-                if chars.next() == Some('(') {
-                    self.lex_translated(&mut chars)?
-                } else {
-                    self.lex_variable()
-                }
-            }
-            '"' => self.lex_text(&mut chars, '"')?,
-            '\'' => self.lex_text(&mut chars, '\'')?,
-            '0'..='9' | '-' => self.lex_numeric(),
-            _ => self.lex_variable(),
-        };
-        self.lex_remainder()?;
-        Ok(token)
-    }
-
-    fn lex_variable(&mut self) -> IfConditionToken {
-        let (at, rest, offset) = lex_variable(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        IfConditionToken {
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
-            at,
-        }
-    }
-
-    fn lex_numeric(&mut self) -> IfConditionToken {
-        let (at, rest, offset) = lex_numeric(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        IfConditionToken {
-            at,
-            kind: IfConditionKind::Atom(IfConditionAtom::Numeric),
-        }
-    }
-
-    fn lex_text(
-        &mut self,
-        chars: &mut std::str::Chars,
-        end: char,
-    ) -> Result<IfConditionToken, LexerError> {
-        match lex_text(self.rest, self.offset, chars, end) {
-            Ok((at, rest, offset)) => {
+        match lex_tag_element(self.rest, self.offset) {
+            Ok((kind, at, rest, offset)) => {
                 self.rest = rest;
                 self.offset = offset;
                 Ok(IfConditionToken {
-                    kind: IfConditionKind::Atom(IfConditionAtom::Text),
                     at,
+                    kind: IfConditionKind::Atom(kind),
                 })
             }
             Err(e) => {
                 self.rest = "";
                 Err(e)
-            }
-        }
-    }
-
-    fn lex_translated(
-        &mut self,
-        chars: &mut std::str::Chars,
-    ) -> Result<IfConditionToken, LexerError> {
-        match lex_translated(self.rest, self.offset, chars) {
-            Ok((at, rest, offset)) => {
-                self.rest = rest;
-                self.offset = offset;
-                Ok(IfConditionToken {
-                    kind: IfConditionKind::Atom(IfConditionAtom::TranslatedText),
-                    at,
-                })
-            }
-            Err(e) => {
-                self.rest = "";
-                Err(e)
-            }
-        }
-    }
-
-    fn lex_remainder(&mut self) -> Result<(), LexerError> {
-        match self.rest.next_whitespace() {
-            0 => {
-                let rest = trim_start(self.rest);
-                self.offset += self.rest.len() - rest.len();
-                self.rest = rest;
-                Ok(())
-            }
-            n => {
-                self.rest = "";
-                let at = (self.offset, n).into();
-                Err(LexerError::InvalidRemainder { at })
             }
         }
     }
@@ -258,7 +169,7 @@ mod tests {
 
         let foo = IfConditionToken {
             at: (6, 3),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         assert_eq!(tokens, vec![Ok(foo)]);
     }
@@ -272,7 +183,7 @@ mod tests {
 
         let foo = IfConditionToken {
             at: (6, 4),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         assert_eq!(tokens, vec![Ok(foo)]);
     }
@@ -286,7 +197,7 @@ mod tests {
 
         let numeric = IfConditionToken {
             at: (6, 3),
-            kind: IfConditionKind::Atom(IfConditionAtom::Numeric),
+            kind: IfConditionKind::Atom(TagElementKind::Numeric),
         };
         assert_eq!(tokens, vec![Ok(numeric)]);
     }
@@ -300,7 +211,7 @@ mod tests {
 
         let text = IfConditionToken {
             at: (6, 5),
-            kind: IfConditionKind::Atom(IfConditionAtom::Text),
+            kind: IfConditionKind::Atom(TagElementKind::Text),
         };
         assert_eq!(tokens, vec![Ok(text)]);
     }
@@ -314,7 +225,7 @@ mod tests {
 
         let text = IfConditionToken {
             at: (6, 5),
-            kind: IfConditionKind::Atom(IfConditionAtom::Text),
+            kind: IfConditionKind::Atom(TagElementKind::Text),
         };
         assert_eq!(tokens, vec![Ok(text)]);
     }
@@ -328,7 +239,7 @@ mod tests {
 
         let text = IfConditionToken {
             at: (6, 8),
-            kind: IfConditionKind::Atom(IfConditionAtom::TranslatedText),
+            kind: IfConditionKind::Atom(TagElementKind::TranslatedText),
         };
         assert_eq!(tokens, vec![Ok(text)]);
     }
@@ -535,7 +446,7 @@ mod tests {
 
         let foobar = IfConditionToken {
             at: (6, 22),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         let and = IfConditionToken {
             at: (29, 3),
@@ -543,7 +454,7 @@ mod tests {
         };
         let count = IfConditionToken {
             at: (33, 5),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         let greater_equal = IfConditionToken {
             at: (39, 2),
@@ -551,7 +462,7 @@ mod tests {
         };
         let numeric = IfConditionToken {
             at: (42, 3),
-            kind: IfConditionKind::Atom(IfConditionAtom::Numeric),
+            kind: IfConditionKind::Atom(TagElementKind::Numeric),
         };
         let or = IfConditionToken {
             at: (46, 2),
@@ -559,7 +470,7 @@ mod tests {
         };
         let enabled = IfConditionToken {
             at: (49, 7),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         let is_not = IfConditionToken {
             at: (57, 6),
@@ -567,7 +478,7 @@ mod tests {
         };
         let falsey = IfConditionToken {
             at: (64, 5),
-            kind: IfConditionKind::Atom(IfConditionAtom::Variable),
+            kind: IfConditionKind::Atom(TagElementKind::Variable),
         };
         let condition = vec![
             Ok(foobar),

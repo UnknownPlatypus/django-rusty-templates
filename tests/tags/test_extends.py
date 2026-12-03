@@ -39,6 +39,16 @@ def test_extends_no_blocks(assert_render):
     assert_render(template=template, context={"user": "Lily"}, expected="Hello Lily!\n")
 
 
+def test_extends_text_with_filter(engine_class):
+    templates = {
+        "child.txt": '{% extends "foo.txt"|cut:"o" %}',
+        "f.txt": "Parent",
+    }
+    engine = engine_class(locmem_config(templates))
+
+    assert engine.get_template("child.txt").render({}) == "Parent"
+
+
 def test_extends_nested_blocks(assert_render):
     template = "{% extends 'nested_blocks.txt' %}{% block inner %}Real inner content. {% endblock inner %}"
     assert_render(

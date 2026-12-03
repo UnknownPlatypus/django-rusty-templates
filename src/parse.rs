@@ -44,10 +44,8 @@ use dtl_lexer::python_compat;
 use dtl_lexer::tag::autoescape::{AutoescapeEnabled, AutoescapeError, lex_autoescape_argument};
 use dtl_lexer::tag::block::{BlockKind, BlockLexerError, lex_block};
 use dtl_lexer::tag::common::{TagElementKind, TagElementLexer, TagElementToken};
-use dtl_lexer::tag::forloop::{ForKind, ForLexer, ForLexerError, ForLexerInError};
-use dtl_lexer::tag::ifcondition::{
-    IfConditionAtom, IfConditionKind, IfConditionLexer, IfConditionOperator,
-};
+use dtl_lexer::tag::forloop::{ForLexer, ForLexerError, ForLexerInError};
+use dtl_lexer::tag::ifcondition::{IfConditionKind, IfConditionLexer, IfConditionOperator};
 use dtl_lexer::tag::include::{
     IncludeLexer, IncludeLexerError, IncludeTemplateKind, IncludeTemplateToken, IncludeToken,
     IncludeWithToken,
@@ -454,16 +452,16 @@ fn parse_if_binding_power(
     let content = token.content(parser.template);
     let token_at = token.content_at();
     let mut lhs = match token.kind {
-        IfConditionKind::Atom(IfConditionAtom::Numeric) => {
+        IfConditionKind::Atom(TagElementKind::Numeric) => {
             IfCondition::Variable(parse_numeric(content, token_at)?)
         }
-        IfConditionKind::Atom(IfConditionAtom::Text) => {
+        IfConditionKind::Atom(TagElementKind::Text) => {
             IfCondition::Variable(TagElement::Text(Text::new(token_at)))
         }
-        IfConditionKind::Atom(IfConditionAtom::TranslatedText) => {
+        IfConditionKind::Atom(TagElementKind::TranslatedText) => {
             IfCondition::Variable(TagElement::TranslatedText(Text::new(token_at)))
         }
-        IfConditionKind::Atom(IfConditionAtom::Variable) => {
+        IfConditionKind::Atom(TagElementKind::Variable) => {
             IfCondition::Variable(parser.parse_variable_or_filter(content, token_at, token.at.0)?)
         }
         IfConditionKind::Not => {
@@ -612,17 +610,17 @@ fn parse_for_loop(
         .collect();
     let expression_content = expression_token.content(parser.template);
     let expression = match expression_token.kind {
-        ForKind::Numeric => {
+        TagElementKind::Numeric => {
             return Err(ParseError::NotIterable {
                 literal: expression_content.to_string(),
                 at: expression_token.at.into(),
             });
         }
-        ForKind::Text => TagElement::Text(Text::new(text_content_at(expression_token.at))),
-        ForKind::TranslatedText => {
+        TagElementKind::Text => TagElement::Text(Text::new(text_content_at(expression_token.at))),
+        TagElementKind::TranslatedText => {
             TagElement::TranslatedText(Text::new(translated_text_content_at(expression_token.at)))
         }
-        ForKind::Variable => parser.parse_variable_or_filter(
+        TagElementKind::Variable => parser.parse_variable_or_filter(
             expression_content,
             expression_token.at,
             expression_token.at.0,

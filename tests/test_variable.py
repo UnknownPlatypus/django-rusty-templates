@@ -57,6 +57,40 @@ def test_render_string_literal(assert_render, template, context, expected):
     assert_render(template=template, context=context, expected=expected)
 
 
+@pytest.mark.parametrize(
+    "template,context,expected",
+    [
+        pytest.param('{% cycle "a"|upper "b" %}', {}, "A", id="cycle"),
+        pytest.param('{% lorem "2"|add:"1" w %}', {}, "lorem ipsum dolor", id="lorem"),
+        pytest.param('{% firstof "a"|upper %}', {}, "A", id="firstof"),
+        pytest.param('{% url "HOME"|lower %}', {}, "/", id="url"),
+        pytest.param('{% if "a"|upper == "A" %}yes{% endif %}', {}, "yes", id="if"),
+        pytest.param(
+            '{% for c in "ab"|upper %}{{ c }}{% endfor %}', {}, "AB", id="for"
+        ),
+        pytest.param(
+            '{% include "obasic.txt"|cut:"o" %}',
+            {"user": "Lily"},
+            "Hello Lily!\n",
+            id="include",
+        ),
+        pytest.param(
+            '{% include "basic.txt" with user="lily"|title %}',
+            {},
+            "Hello Lily!\n",
+            id="include-with",
+        ),
+        pytest.param(
+            r'{% firstof "a\"b c"|upper %}', {}, "A&quot;B C", id="escaped-quote"
+        ),
+    ],
+)
+def test_render_filtered_literal_tag_argument(
+    assert_render, template, context, expected
+):
+    assert_render(template=template, context=context, expected=expected)
+
+
 def test_render_string_literal_incomplete(assert_parse_error):
     assert_parse_error(
         template='{{ "foo|upper }}',

@@ -2,12 +2,10 @@ use miette::{Diagnostic, SourceSpan};
 use thiserror::Error;
 
 use crate::TemplateContent;
-use crate::common::{
-    LexerError, lex_numeric, lex_text, lex_translated, lex_variable, text_content_at,
-    translated_text_content_at,
-};
-use crate::python_compat::{NextChar, trim_start};
+use crate::common::{LexerError, lex_variable, text_content_at, translated_text_content_at};
+use crate::python_compat::NextChar;
 use crate::tag::TagParts;
+use crate::tag::common::{TagElementKind, lex_tag_element};
 use crate::types::{At, TemplateString};
 
 #[derive(Clone, Error, Debug, Diagnostic, PartialEq, Eq)]
@@ -53,14 +51,6 @@ pub enum ForLexerInError {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum ForKind {
-    Numeric,
-    Text,
-    TranslatedText,
-    Variable,
-}
-
-#[derive(Debug, PartialEq, Eq)]
 pub struct ForVariableNameToken {
     pub at: At,
 }
@@ -74,16 +64,16 @@ impl<'t> TemplateContent<'t> for ForVariableNameToken {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ForVariableToken {
     pub at: At,
-    pub kind: ForKind,
+    pub kind: TagElementKind,
 }
 
 impl<'t> TemplateContent<'t> for ForVariableToken {
     fn content(&self, template: TemplateString<'t>) -> &'t str {
         match self.kind {
-            ForKind::Numeric => template.content(self.at),
-            ForKind::Text => template.content(text_content_at(self.at)),
-            ForKind::TranslatedText => template.content(translated_text_content_at(self.at)),
-            ForKind::Variable => template.content(self.at),
+            TagElementKind::Numeric => template.content(self.at),
+            TagElementKind::Text => template.content(text_content_at(self.at)),
+            TagElementKind::TranslatedText => template.content(translated_text_content_at(self.at)),
+            TagElementKind::Variable => template.content(self.at),
         }
     }
 }
@@ -116,85 +106,10 @@ impl<'t> ForLexer<'t> {
                 at: self.previous_at.expect("previous_at is set").into(),
             });
         }
-        let mut chars = self.rest.chars();
-        let token = match chars.next().expect("self.rest is not empty") {
-            '_' => {
-                if chars.next() == Some('(') {
-                    self.lex_translated(&mut chars)?
-                } else {
-                    self.lex_variable()
-                }
-            }
-            '"' => self.lex_text(&mut chars, '"')?,
-            '\'' => self.lex_text(&mut chars, '\'')?,
-            '0'..='9' | '-' => self.lex_numeric(),
-            _ => self.lex_variable(),
-        };
-        self.lex_remainder()?;
-        Ok(token)
-    }
-
-    fn lex_variable(&mut self) -> ForVariableToken {
-        let (at, rest, offset) = lex_variable(self.rest, self.offset);
+        let (kind, at, rest, offset) = lex_tag_element(self.rest, self.offset)?;
         self.rest = rest;
         self.offset = offset;
-        ForVariableToken {
-            kind: ForKind::Variable,
-            at,
-        }
-    }
-
-    fn lex_numeric(&mut self) -> ForVariableToken {
-        let (at, rest, offset) = lex_numeric(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        ForVariableToken {
-            at,
-            kind: ForKind::Numeric,
-        }
-    }
-
-    fn lex_text(
-        &mut self,
-        chars: &mut std::str::Chars,
-        end: char,
-    ) -> Result<ForVariableToken, ForLexerError> {
-        let (at, rest, offset) = lex_text(self.rest, self.offset, chars, end)?;
-        self.rest = rest;
-        self.offset = offset;
-        Ok(ForVariableToken {
-            kind: ForKind::Text,
-            at,
-        })
-    }
-
-    fn lex_translated(
-        &mut self,
-        chars: &mut std::str::Chars,
-    ) -> Result<ForVariableToken, ForLexerError> {
-        let (at, rest, offset) = lex_translated(self.rest, self.offset, chars)?;
-        self.rest = rest;
-        self.offset = offset;
-        Ok(ForVariableToken {
-            kind: ForKind::TranslatedText,
-            at,
-        })
-    }
-
-    fn lex_remainder(&mut self) -> Result<(), ForLexerError> {
-        let remainder = self.rest.next_whitespace();
-        match remainder {
-            0 => {
-                let rest = trim_start(self.rest);
-                self.offset += self.rest.len() - rest.len();
-                self.rest = rest;
-                Ok(())
-            }
-            n => Err(LexerError::InvalidRemainder {
-                at: (self.offset, n).into(),
-            }
-            .into()),
-        }
+        Ok(ForVariableToken { at, kind })
     }
 
     pub fn lex_in(&mut self) -> Result<(), ForLexerInError> {
@@ -315,7 +230,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 3),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -332,7 +247,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 5),
-            kind: ForKind::Text,
+            kind: TagElementKind::Text,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -349,7 +264,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 5),
-            kind: ForKind::Text,
+            kind: TagElementKind::Text,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -366,7 +281,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 8),
-            kind: ForKind::TranslatedText,
+            kind: TagElementKind::TranslatedText,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -383,7 +298,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 4),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -400,7 +315,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 3),
-            kind: ForKind::Numeric,
+            kind: TagElementKind::Numeric,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -418,7 +333,7 @@ mod tests {
         let bar = ForVariableNameToken { at: (12, 3) };
         let spam = ForVariableToken {
             at: (19, 4),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), bar);
@@ -437,7 +352,7 @@ mod tests {
         let bar = ForVariableNameToken { at: (11, 3) };
         let spam = ForVariableToken {
             at: (18, 4),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), bar);
@@ -455,7 +370,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let spam = ForVariableToken {
             at: (14, 7),
-            kind: ForKind::Text,
+            kind: TagElementKind::Text,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -472,7 +387,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 3),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
         lexer.lex_in().unwrap();
@@ -501,7 +416,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 3),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         let unexpected = ForLexerError::UnexpectedExpression { at: (18, 7).into() };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);
@@ -519,7 +434,7 @@ mod tests {
         let foo = ForVariableNameToken { at: (7, 3) };
         let bar = ForVariableToken {
             at: (14, 3),
-            kind: ForKind::Variable,
+            kind: TagElementKind::Variable,
         };
         let unexpected = ForLexerError::UnexpectedExpression { at: (27, 7).into() };
         assert_eq!(lexer.lex_variable_name().unwrap().unwrap(), foo);

@@ -20,6 +20,45 @@ pub struct TagElementToken {
     pub kind: TagElementKind,
 }
 
+/// Lex one tag argument, up to the start of the next one.
+///
+/// A string followed by filters is lexed as a `Variable`, e.g. `"foo"|upper`.
+pub fn lex_tag_element(
+    rest: &str,
+    offset: usize,
+) -> Result<(TagElementKind, At, &str, usize), LexerError> {
+    let mut chars = rest.chars();
+    let (kind, (at, rest, offset)) = match chars.next() {
+        Some('_') if chars.next() == Some('(') => (
+            TagElementKind::TranslatedText,
+            lex_translated(rest, offset, &mut chars)?,
+        ),
+        Some(quote @ ('"' | '\'')) => (
+            TagElementKind::Text,
+            lex_text(rest, offset, &mut chars, quote)?,
+        ),
+        Some('0'..='9' | '-') => (TagElementKind::Numeric, lex_numeric(rest, offset)),
+        _ => (TagElementKind::Variable, lex_variable(rest, offset)),
+    };
+    // Translated strings are left out: Django rejects `_("foo")|upper` in a tag.
+    let (kind, at, rest, offset) = if kind == TagElementKind::Text && rest.starts_with('|') {
+        let (filters_at, rest, offset) = lex_variable(rest, offset);
+        let at = (at.0, at.1 + filters_at.1);
+        (TagElementKind::Variable, at, rest, offset)
+    } else {
+        (kind, at, rest, offset)
+    };
+    match rest.next_whitespace() {
+        0 => {
+            let next = trim_start(rest);
+            Ok((kind, at, next, offset + rest.len() - next.len()))
+        }
+        n => Err(LexerError::InvalidRemainder {
+            at: (offset, n).into(),
+        }),
+    }
+}
+
 impl TagElementToken {
     pub fn content_at(&self) -> At {
         match self.kind {
@@ -43,108 +82,26 @@ impl<'t> TagElementLexer<'t> {
             offset: parts.at.0,
         }
     }
-
-    fn lex_numeric(&mut self) -> TagElementToken {
-        let (at, rest, offset) = lex_numeric(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        TagElementToken {
-            at,
-            kind: TagElementKind::Numeric,
-        }
-    }
-
-    fn lex_text(
-        &mut self,
-        chars: &mut std::str::Chars,
-        end: char,
-    ) -> Result<TagElementToken, LexerError> {
-        match lex_text(self.rest, self.offset, chars, end) {
-            Ok((at, rest, offset)) => {
-                self.rest = rest;
-                self.offset = offset;
-                Ok(TagElementToken {
-                    kind: TagElementKind::Text,
-                    at,
-                })
-            }
-            Err(e) => {
-                self.rest = "";
-                Err(e)
-            }
-        }
-    }
-
-    fn lex_translated(
-        &mut self,
-        chars: &mut std::str::Chars,
-    ) -> Result<TagElementToken, LexerError> {
-        match lex_translated(self.rest, self.offset, chars) {
-            Ok((at, rest, offset)) => {
-                self.rest = rest;
-                self.offset = offset;
-                Ok(TagElementToken {
-                    kind: TagElementKind::TranslatedText,
-                    at,
-                })
-            }
-            Err(e) => {
-                self.rest = "";
-                Err(e)
-            }
-        }
-    }
-
-    fn lex_variable_or_filter(&mut self) -> TagElementToken {
-        let (at, rest, offset) = lex_variable(self.rest, self.offset);
-        self.rest = rest;
-        self.offset = offset;
-        TagElementToken {
-            kind: TagElementKind::Variable,
-            at,
-        }
-    }
-
-    fn lex_remainder(
-        &mut self,
-        token: Result<TagElementToken, LexerError>,
-    ) -> Result<TagElementToken, LexerError> {
-        let remainder = self.rest.next_whitespace();
-        match remainder {
-            0 => {
-                let rest = trim_start(self.rest);
-                self.offset += self.rest.len() - rest.len();
-                self.rest = rest;
-                token
-            }
-            n => {
-                self.rest = "";
-                let at = (self.offset, n).into();
-                Err(LexerError::InvalidRemainder { at })
-            }
-        }
-    }
 }
 
 impl Iterator for TagElementLexer<'_> {
     type Item = Result<TagElementToken, LexerError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut chars = self.rest.chars();
-        let token = match chars.next()? {
-            '_' => {
-                if chars.next() == Some('(') {
-                    self.lex_translated(&mut chars)
-                } else {
-                    Ok(self.lex_variable_or_filter())
-                }
+        if self.rest.is_empty() {
+            return None;
+        }
+        Some(match lex_tag_element(self.rest, self.offset) {
+            Ok((kind, at, rest, offset)) => {
+                self.rest = rest;
+                self.offset = offset;
+                Ok(TagElementToken { at, kind })
             }
-            '"' => self.lex_text(&mut chars, '"'),
-            '\'' => self.lex_text(&mut chars, '\''),
-            '0'..='9' | '-' => Ok(self.lex_numeric()),
-            _ => Ok(self.lex_variable_or_filter()),
-        };
-        Some(self.lex_remainder(token))
+            Err(e) => {
+                self.rest = "";
+                Err(e)
+            }
+        })
     }
 }
 
@@ -163,6 +120,32 @@ mod tests {
             kind: TagElementKind::Text,
         };
         assert_eq!(tokens, vec![Ok(name)]);
+    }
+
+    #[test]
+    fn test_lex_text_with_filter() {
+        let template = "{% url 'foo'|upper next %}";
+        let parts = TagParts { at: (7, 16) };
+        let lexer = TagElementLexer::new(template.into(), parts);
+        let tokens: Vec<_> = lexer.collect();
+        let name = TagElementToken {
+            at: (7, 11),
+            kind: TagElementKind::Variable,
+        };
+        let next = TagElementToken {
+            at: (19, 4),
+            kind: TagElementKind::Variable,
+        };
+        assert_eq!(tokens, vec![Ok(name), Ok(next)]);
+    }
+
+    #[test]
+    fn test_lex_translated_text_with_filter() {
+        let template = "{% url _('foo')|upper %}";
+        let parts = TagParts { at: (7, 14) };
+        let mut lexer = TagElementLexer::new(template.into(), parts);
+        let error = lexer.next().unwrap().unwrap_err();
+        assert_eq!(error, LexerError::InvalidRemainder { at: (15, 6).into() });
     }
 
     #[test]
