@@ -83,6 +83,12 @@ def test_render_string_literal(assert_render, template, context, expected):
         pytest.param(
             r'{% firstof "a\"b c"|upper %}', {}, "A&quot;B C", id="escaped-quote"
         ),
+        pytest.param(
+            r'{% firstof x|default:"b\" c" %}',
+            {},
+            'b" c',
+            id="escaped-quote-argument",
+        ),
     ],
 )
 def test_render_filtered_literal_tag_argument(

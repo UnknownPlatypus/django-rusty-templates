@@ -37,18 +37,13 @@ pub enum LexerError {
 pub fn lex_variable(rest: &str, offset: usize) -> (At, &str, usize) {
     let mut in_text = None;
     let mut end = 0;
-    for c in rest.chars() {
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
         match c {
-            '"' => match in_text {
-                None => in_text = Some('"'),
-                Some('"') => in_text = None,
-                _ => {}
-            },
-            '\'' => match in_text {
-                None => in_text = Some('\''),
-                Some('\'') => in_text = None,
-                _ => {}
-            },
+            // An escaped character never closes the string.
+            '\\' if in_text.is_some() => end += chars.next().map_or(0, char::len_utf8),
+            '"' | '\'' if in_text.is_none() => in_text = Some(c),
+            c if in_text == Some(c) => in_text = None,
             _ if in_text.is_some() => {}
             c if !c.is_xid_continue() && c != '.' && c != '|' && c != ':' && c != '-' => break,
             _ => {}
@@ -224,6 +219,15 @@ mod tests {
         assert_eq!(at, (0, 32));
         assert_eq!(offset, 32);
         assert_eq!(rest, "");
+    }
+
+    #[test]
+    fn test_lex_argument_escaped_quote() {
+        let template = r#"foo|default:"b\" c" next"#;
+        let (at, rest, offset) = lex_variable(template, 0);
+        assert_eq!(at, (0, 19));
+        assert_eq!(offset, 19);
+        assert_eq!(rest, " next");
     }
 
     #[test]
