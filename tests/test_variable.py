@@ -89,6 +89,15 @@ def test_render_string_literal(assert_render, template, context, expected):
             'b" c',
             id="escaped-quote-argument",
         ),
+        pytest.param(
+            '{% firstof x|default:_("Welcome") %}',
+            {},
+            "Welcome",
+            id="translated-argument",
+        ),
+        pytest.param(
+            '{% firstof _("foo")|add:_("bar") %}', {}, "foobar", id="translated"
+        ),
     ],
 )
 def test_render_filtered_literal_tag_argument(

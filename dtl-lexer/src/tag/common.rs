@@ -40,8 +40,9 @@ pub fn lex_tag_element(
         Some('0'..='9' | '-') => (TagElementKind::Numeric, lex_numeric(rest, offset)),
         _ => (TagElementKind::Variable, lex_variable(rest, offset)),
     };
-    // Translated strings are left out: Django rejects `_("foo")|upper` in a tag.
-    let (kind, at, rest, offset) = if kind == TagElementKind::Text && rest.starts_with('|') {
+    let (kind, at, rest, offset) = if rest.starts_with('|')
+        && matches!(kind, TagElementKind::Text | TagElementKind::TranslatedText)
+    {
         let (filters_at, rest, offset) = lex_variable(rest, offset);
         let at = (at.0, at.1 + filters_at.1);
         (TagElementKind::Variable, at, rest, offset)
@@ -141,11 +142,15 @@ mod tests {
 
     #[test]
     fn test_lex_translated_text_with_filter() {
-        let template = "{% url _('foo')|upper %}";
-        let parts = TagParts { at: (7, 14) };
-        let mut lexer = TagElementLexer::new(template.into(), parts);
-        let error = lexer.next().unwrap().unwrap_err();
-        assert_eq!(error, LexerError::InvalidRemainder { at: (15, 6).into() });
+        let template = "{% url _('foo')|add:_('bar') %}";
+        let parts = TagParts { at: (7, 21) };
+        let lexer = TagElementLexer::new(template.into(), parts);
+        let tokens: Vec<_> = lexer.collect();
+        let name = TagElementToken {
+            at: (7, 21),
+            kind: TagElementKind::Variable,
+        };
+        assert_eq!(tokens, vec![Ok(name)]);
     }
 
     #[test]

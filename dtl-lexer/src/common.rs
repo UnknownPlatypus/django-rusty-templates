@@ -36,6 +36,7 @@ pub enum LexerError {
 
 pub fn lex_variable(rest: &str, offset: usize) -> (At, &str, usize) {
     let mut in_text = None;
+    let mut translated = false;
     let mut end = 0;
     let mut chars = rest.chars();
     while let Some(c) = chars.next() {
@@ -45,6 +46,9 @@ pub fn lex_variable(rest: &str, offset: usize) -> (At, &str, usize) {
             '"' | '\'' if in_text.is_none() => in_text = Some(c),
             c if in_text == Some(c) => in_text = None,
             _ if in_text.is_some() => {}
+            // A translated string argument, e.g. `|default:_("foo")`.
+            '(' if rest[..end].ends_with(":_") => translated = true,
+            ')' if translated && rest[..end].ends_with(['"', '\'']) => translated = false,
             c if !c.is_xid_continue() && c != '.' && c != '|' && c != ':' && c != '-' => break,
             _ => {}
         }
@@ -228,6 +232,15 @@ mod tests {
         assert_eq!(at, (0, 19));
         assert_eq!(offset, 19);
         assert_eq!(rest, " next");
+    }
+
+    #[test]
+    fn test_lex_argument_translated() {
+        let template = r#"foo|default:_("bar")|upper)"#;
+        let (at, rest, offset) = lex_variable(template, 0);
+        assert_eq!(at, (0, 26));
+        assert_eq!(offset, 26);
+        assert_eq!(rest, ")");
     }
 
     #[test]
