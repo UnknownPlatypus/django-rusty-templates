@@ -1067,9 +1067,15 @@ impl Render for For {
                 context,
                 string_if_invalid,
             ),
-            Content::Float(_) | Content::Int(_) | Content::Bool(_) => {
-                unreachable!("float, int and bool literals are not iterable")
-            }
+            // A filter can resolve to a number: let Python raise its `TypeError`.
+            number => self.render_python(
+                &number.into_pyobject(py)?,
+                py,
+                template,
+                template_name,
+                context,
+                string_if_invalid,
+            ),
         }
     }
 }
@@ -1467,7 +1473,15 @@ impl Extends {
                     }
                 }
             }
-            _ => unreachable!(),
+            number => {
+                let number = number.into_pyobject(py)?;
+                return Err(invalid_template_name(
+                    py,
+                    &self.template_name,
+                    &format!("{number}"),
+                    template,
+                ));
+            }
         }?)
     }
 }

@@ -657,6 +657,25 @@ def test_extends_invalid_variable(assert_render_error):
     )
 
 
+def test_extends_filter_invalid_variable(assert_render_error):
+    assert_render_error(
+        template="{% extends template_name|length %}",
+        context={"template_name": "base.txt"},
+        exception=TypeError,
+        django_message=snapshot(
+            "join() argument must be str, bytes, or os.PathLike object, not 'int'"
+        ),
+        rusty_message=snapshot("""\
+  × Included template name must be a string or iterable of strings.
+   ╭────
+ 1 │ {% extends template_name|length %}
+   ·            ──────────┬─────────
+   ·                      ╰── invalid template name: 8
+   ╰────
+"""),
+    )
+
+
 def test_block_super_no_extends(template_engine):
     template = "{% block foo %}{{ block.super }}{% endblock foo %}"
     django_message = snapshot(

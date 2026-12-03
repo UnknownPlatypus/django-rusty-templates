@@ -796,6 +796,23 @@ def test_render_for_loop_not_iterable(assert_render_error):
     )
 
 
+def test_render_for_loop_filter_not_iterable(assert_render_error):
+    assert_render_error(
+        template="{% for x in a|length %}{{ x }}{% endfor %}",
+        context={"a": "ab"},
+        exception=TypeError,
+        django_message=snapshot("'int' object is not iterable"),
+        rusty_message=snapshot("""\
+  × 'int' object is not iterable
+   ╭────
+ 1 │ {% for x in a|length %}{{ x }}{% endfor %}
+   ·             ────┬───
+   ·                 ╰── here
+   ╰────
+"""),
+    )
+
+
 def test_render_for_loop_iteration_error(assert_render_error):
     django_message = snapshot("division by zero")
     rusty_message = snapshot("""\
