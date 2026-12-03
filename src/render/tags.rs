@@ -1184,6 +1184,20 @@ fn invalid_template_name(
 }
 
 impl Include {
+    fn resolve_relative_path(
+        &self,
+        template_path: &str,
+        template: TemplateString<'_>,
+    ) -> Result<String, RenderError> {
+        let relative_path = construct_relative_path(
+            template_path,
+            self.origin.as_deref(),
+            template_at(&self.template_name),
+            template.0,
+        )?;
+        Ok(relative_path.map_or_else(|| template_path.to_string(), Cow::into_owned))
+    }
+
     fn get_template<'t, 'py>(
         &self,
         template_name: Content<'t, 'py>,
@@ -1193,7 +1207,8 @@ impl Include {
     ) -> Result<IncludeTemplate<'py>, PyRenderError> {
         match template_name {
             Content::String(content) => {
-                let key = IncludeTemplateKey::String(content.content().to_string());
+                let template_path = self.resolve_relative_path(&content.content(), template)?;
+                let key = IncludeTemplateKey::String(template_path);
                 context
                     .get_or_insert_include(py, &self.engine, &key)
                     .map(IncludeTemplate::Template)
@@ -1207,17 +1222,7 @@ impl Include {
                     let template_path = content
                         .extract()
                         .expect("PyString should be compatible with Cow<str>");
-                    let template_path = match construct_relative_path(
-                        template_path,
-                        self.origin.as_deref(),
-                        template_at(&self.template_name),
-                        template.0,
-                    )
-                    .map_err(RenderError::from)?
-                    {
-                        Some(path) => path.to_string(),
-                        None => template_path.to_string(),
-                    };
+                    let template_path = self.resolve_relative_path(template_path, template)?;
                     let key = IncludeTemplateKey::String(template_path);
                     context
                         .get_or_insert_include(py, &self.engine, &key)

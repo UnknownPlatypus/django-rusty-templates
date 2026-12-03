@@ -5,6 +5,8 @@ from django.template.base import VariableDoesNotExist
 from django.template.exceptions import TemplateDoesNotExist, TemplateSyntaxError
 from django.utils.translation import gettext_lazy
 
+from ..conftest import locmem_config
+
 
 def test_include(assert_render):
     template = "{% for user in users %}{% include 'basic.txt' %}{% endfor %}"
@@ -108,6 +110,19 @@ def test_relative_from_context(template_engine):
     template = template_engine.get_template("nested/relative.txt")
     context = {"adjacent": "./adjacent.txt", "parent": "../parent.txt"}
     assert template.render(context) == "Adjacent\n\nParent\n\n"
+
+
+def test_relative_from_filter(engine_class):
+    templates = {
+        "nested/child.txt": (
+            '{% include path|cut:"q" %} {% include "./adjacent.txt"|cut:"q" %}'
+        ),
+        "nested/adjacent.txt": "Adjacent",
+    }
+    engine = engine_class(locmem_config(templates))
+
+    template = engine.get_template("nested/child.txt")
+    assert template.render({"path": "./adjacent.txt"}) == "Adjacent Adjacent"
 
 
 def test_relative_top_level(template_engine):
