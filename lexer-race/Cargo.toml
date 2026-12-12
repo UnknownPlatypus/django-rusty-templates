@@ -1,0 +1,22 @@
+# Races DTL lexers against each other with hyperfine, see run.sh.
+[package]
+name = "lexer-race"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Own workspace, so the repo's workspace does not claim this crate.
+[workspace]
+
+[dependencies]
+# The working tree, whatever branch is checked out.
+local = { package = "dtl-lexer", path = "../dtl-lexer" }
+upstream = { package = "dtl-lexer", git = "https://github.com/LilyFirefly/django-rusty-templates", branch = "main" }
+linear = { package = "dtl-lexer", git = "https://github.com/UnknownPlatypus/django-rusty-templates", branch = "lexer-linear-scan" }
+agentic = { package = "dtl-lexer", git = "https://github.com/jefftriplett/django-rusty-templates-agentic" }
+mason = { package = "dtl", git = "https://github.com/MasonLyons/rust-django-template-engine" }
+
+# Same flags for every lexer. `cargo update` moves the git ones to their latest commit.
+[profile.release]
+lto = "thin"
+codegen-units = 1
