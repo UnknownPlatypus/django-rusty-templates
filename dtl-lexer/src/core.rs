@@ -4,7 +4,7 @@ use crate::python_compat::trim;
 use crate::types::{At, TemplateString};
 use crate::{DelimitedToken, END_TAG_LEN, START_TAG_LEN};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
     Text,
     Variable,
@@ -49,6 +49,9 @@ pub struct Lexer<'t> {
     offset: usize,
     verbatim: Option<&'t str>,
     next_tag: Option<(TokenKind, usize)>,
+    // Indexed by `TokenKind`: start tags of that kind before this offset have no end tag on their line.
+    // Searching again from each of them would make lexing quadratic.
+    unclosed_before: [usize; 4],
 }
 
 impl<'t> Lexer<'t> {
@@ -59,21 +62,31 @@ impl<'t> Lexer<'t> {
             offset: 0,
             verbatim: None,
             next_tag: None,
+            unclosed_before: [0; 4],
         }
     }
 
-    fn closed_tag_at(&self, start: usize) -> Option<(TokenKind, usize)> {
+    fn closed_tag_at(&mut self, start: usize) -> Option<(TokenKind, usize)> {
         let (kind, end_byte) = match self.rest.get(start..start + START_TAG_LEN)? {
             "{{" => (TokenKind::Variable, b'}'),
             "{%" => (TokenKind::Tag, b'%'),
             "{#" => (TokenKind::Comment, b'#'),
             _ => return None,
         };
+        let unclosed_before = &mut self.unclosed_before[kind as usize];
+        let offset = self.offset + start;
+        if offset < *unclosed_before {
+            return None;
+        }
         let content = &self.rest.as_bytes()[start + START_TAG_LEN..];
         // TODO: ignore newline when support for Django 6.1 is targeted
-        let n = memchr2_iter(b'}', b'\n', content)
-            .find(|&n| content[n] == b'\n' || (n > 0 && content[n - 1] == end_byte))
-            .filter(|&n| content[n] == b'}')?;
+        let stop = memchr2_iter(b'}', b'\n', content)
+            .find(|&n| content[n] == b'\n' || (n > 0 && content[n - 1] == end_byte));
+        let Some(n) = stop.filter(|&n| content[n] == b'}') else {
+            // Start tags before the newline or the end of the template are unclosed too.
+            *unclosed_before = offset + START_TAG_LEN + stop.unwrap_or(content.len());
+            return None;
+        };
         Some((kind, START_TAG_LEN + n + 1))
     }
 
