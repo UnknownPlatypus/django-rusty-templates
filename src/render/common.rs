@@ -171,7 +171,7 @@ impl Resolve for Variable {
                 failures,
                 string_if_invalid,
             ),
-            Self::BlockSuper => BlockSuper.resolve(
+            Self::BlockSuper(_) => BlockSuper.resolve(
                 py,
                 template,
                 template_name,
@@ -360,7 +360,7 @@ impl Resolve for Argument {
                     ResolveContent::Missing(_) => {
                         let at = match variable {
                             Variable::Variable(at) => *at,
-                            Variable::BlockSuper => {
+                            Variable::BlockSuper(_) => {
                                 unreachable!("A BlockSuper should always resolve.")
                             }
                             Variable::ForVariable(ForVariable { at, .. }) => *at,

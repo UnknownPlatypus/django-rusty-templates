@@ -758,6 +758,17 @@ def test_block_super_render_error_in_parent_block_variable_does_not_exist(
     assert_render(template=template, context={}, expected="\n")
 
 
+def test_block_super_missing_include_argument_in_parent_block(engine_class):
+    parent = (
+        "{% block b %}{% include 'inc.txt' with y=foo|default:missing %}{% endblock %}"
+    )
+    child = (
+        "{% extends 'parent.txt' %}{% block b %}{{ block.super }}Child{% endblock %}"
+    )
+    engine = engine_class(locmem_config({"parent.txt": parent, "inc.txt": ""}))
+    assert engine.from_string(child).render({}) == "Child"
+
+
 def test_extends_variable_bytes(assert_render_error):
     template = "{% extends template_name %}"
     django_message = snapshot("Can't mix strings and bytes in path components")

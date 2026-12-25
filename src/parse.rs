@@ -1592,7 +1592,7 @@ impl<'t, 'py> Parser<'t, 'py> {
             return match parts.next() {
                 Some("super") => {
                     if self.seen_extends {
-                        Ok(Variable::BlockSuper)
+                        Ok(Variable::BlockSuper(at))
                     } else {
                         Err(ParseError::BlockSuperInBaseTemplate { at: at.into() })
                     }

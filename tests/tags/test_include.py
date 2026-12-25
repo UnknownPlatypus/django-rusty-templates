@@ -93,6 +93,17 @@ def test_include_with_attribute_only(assert_render):
     assert_render(template=template, context=context, expected=expected)
 
 
+@pytest.mark.parametrize("only", ["", " only"])
+def test_include_with_block_super(assert_render, only):
+    template = (
+        "{% extends 'base.txt' %}{% block header %}"
+        "{% include 'name_snippet.txt' with greeting='Hi' person=block.super"
+        + only
+        + " %}{% endblock header %}"
+    )
+    assert_render(template=template, context={}, expected="Hi, # Header!\n\n\n")
+
+
 def test_include_swap_variables(assert_render):
     template = "{{ greeting }} {{ person }} ({% include 'name_snippet.txt' with person=greeting greeting=person %}) {{ greeting }} {{ person }}"
     context = {"greeting": "Hi", "person": "Lily"}
@@ -735,6 +746,26 @@ def test_include_missing_template_variable(assert_render_error):
     assert_render_error(
         template=template,
         context={"missing": "missing.txt"},
+        exception=TemplateDoesNotExist,
+        django_message=django_message,
+        rusty_message=rusty_message,
+    )
+
+
+def test_include_missing_template_block_super(assert_render_error):
+    template = "{% extends 'base.txt' %}{% block header %}{% include block.super %}{% endblock header %}"
+    django_message = "# Header"
+    rusty_message = """\
+  × # Header
+   ╭────
+ 1 │ {% extends 'base.txt' %}{% block header %}{% include block.super %}{% endblock header %}
+   ·                                                      ─────┬─────
+   ·                                                           ╰── here
+   ╰────
+"""
+    assert_render_error(
+        template=template,
+        context={},
         exception=TemplateDoesNotExist,
         django_message=django_message,
         rusty_message=rusty_message,

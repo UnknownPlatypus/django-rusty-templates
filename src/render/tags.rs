@@ -1106,7 +1106,9 @@ impl<'t, 'py> IncludeTemplate<'py> {
 fn template_at(template_name: &IncludeTemplateName) -> At {
     match template_name {
         IncludeTemplateName::Text(text) => text.at,
-        IncludeTemplateName::Variable(TagElement::Variable(Variable::Variable(at))) => *at,
+        IncludeTemplateName::Variable(TagElement::Variable(
+            Variable::Variable(at) | Variable::BlockSuper(at),
+        )) => *at,
         IncludeTemplateName::Variable(TagElement::Variable(Variable::ForVariable(
             for_variable,
         ))) => for_variable.at,
@@ -1294,7 +1296,6 @@ impl Render for Include {
         context: &mut Context,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> RenderResult<'t> {
-        let render_context = std::mem::take(&mut context.render_context);
         let included_template_name = resolve_template_name(
             py,
             &self.template_name,
@@ -1304,7 +1305,7 @@ impl Render for Include {
             string_if_invalid,
         )?;
         let include = self.get_template(included_template_name, py, template, context)?;
-        let rendered = match self.only {
+        match self.only {
             false => {
                 let mut names = Vec::new();
                 let mut values = Vec::new();
@@ -1327,6 +1328,8 @@ impl Render for Include {
                 for (key, value) in names.iter().zip(values) {
                     context.append(key.to_string(), value);
                 }
+                // Taken after resolving the arguments, `block.super` needs the current blocks.
+                let render_context = std::mem::take(&mut context.render_context);
                 let rendered = include
                     .render(
                         py,
@@ -1336,6 +1339,7 @@ impl Render for Include {
                         template_name,
                     )
                     .map(|content| Cow::Owned(content.into_owned()));
+                context.render_context = render_context;
                 for key in names {
                     context.pop_variable(key);
                 }
@@ -1376,9 +1380,7 @@ impl Render for Include {
                     )
                     .map(|content| Cow::Owned(content.into_owned()))
             }
-        };
-        context.render_context = render_context;
-        rendered
+        }
     }
 }
 
