@@ -5,9 +5,6 @@ set lazy
 export VIRTUAL_ENV := env("VIRTUAL_ENV", justfile_directory() / ".venv")
 export PATH := VIRTUAL_ENV / "bin" + ":" + env("PATH")
 
-# pyo3 links the Rust tests against libpython without an rpath, so they need it on LD_LIBRARY_PATH.
-python_libdir := `python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'`
-
 # List available recipes
 _default:
     @just --list --unsorted
@@ -37,10 +34,11 @@ python-test *ARGS:
     maturin develop
     pytest {{ARGS}}
 
+# pyo3 links the tests against libpython without an rpath, so they need it on LD_LIBRARY_PATH.
 # Run the Rust test suite (extra args forwarded to cargo test)
 [group('test')]
 rust-test *ARGS:
-    LD_LIBRARY_PATH="{{python_libdir}}" cargo test --workspace {{ARGS}}
+    LD_LIBRARY_PATH="$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')" cargo test --workspace {{ARGS}}
 
 # Run the Python test suite under coverage
 [group('coverage')]
