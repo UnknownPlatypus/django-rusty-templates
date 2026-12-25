@@ -28,7 +28,7 @@ use crate::template::django_rusty_templates::{Engine, Template, get_template, se
 use crate::utils::PyResultMethods;
 use dtl_lexer::types::{At, TemplateString};
 
-static MARK_SAFE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static SAFE_STRING: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 #[derive(Debug, Clone)]
 pub struct ForLoop {
@@ -757,12 +757,14 @@ impl<'t, 'py> Content<'t, 'py> {
                     let string = s
                         .into_pyobject(py)
                         .expect("A string can always be converted to a Python str.");
-                    let mark_safe = MARK_SAFE
-                        .import(py, "django.utils.safestring", "mark_safe")
-                        .expect("Should be able to import `django.utils.safestring.mark_safe`");
-                    mark_safe
+                    // What `mark_safe` returns for a `str`, without the cost of its checks.
+                    // See <https://github.com/django/django/blob/stable/5.2.x/django/utils/safestring.py#L64-L78>
+                    let safe_string = SAFE_STRING
+                        .import(py, "django.utils.safestring", "SafeString")
+                        .expect("Should be able to import `django.utils.safestring.SafeString`");
+                    safe_string
                         .call1((string,))
-                        .expect("`mark_safe` should not raise if given a string")
+                        .expect("`SafeString` should not raise if given a string")
                 }
             },
             Self::Bool(b) => PyBool::new(py, *b).to_owned().into_any(),

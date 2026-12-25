@@ -1,4 +1,5 @@
 from django import template
+from django.utils.safestring import SafeData
 
 register = template.Library()
 
@@ -12,6 +13,16 @@ def cut(value, arg):
 @register.filter
 def double(value):
     return value * 2
+
+
+@register.filter(is_safe=True)
+def without_first(value):
+    return value[1:]
+
+
+@register.filter
+def is_safe_data(value, arg):
+    return isinstance(value, SafeData), isinstance(arg, SafeData)
 
 
 @register.filter

@@ -37,9 +37,10 @@ pub fn gettext(py: Python<'_>, text: &str) -> PyResult<String> {
     get_text.call1((text,))?.extract::<String>()
 }
 
-fn has_truthy_attr(variable: &Bound<'_, PyAny>, attr: &Bound<'_, PyString>) -> PyResult<bool> {
-    match variable.getattr(attr) {
-        Ok(attr) if attr.is_truthy()? => Ok(true),
+pub fn has_truthy_attr(variable: &Bound<'_, PyAny>, attr: &Bound<'_, PyString>) -> PyResult<bool> {
+    // The attribute is usually missing, `getattr_opt` avoids raising an `AttributeError` for it.
+    match variable.getattr_opt(attr) {
+        Ok(Some(attr)) if attr.is_truthy()? => Ok(true),
         _ => Ok(false),
     }
 }

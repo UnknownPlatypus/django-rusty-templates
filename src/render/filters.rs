@@ -2,10 +2,11 @@ use std::borrow::Cow;
 
 use html_escape::encode_quoted_attribute_to_string;
 use num_traits::{ToPrimitive, Zero};
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyType;
-use pyo3::types::{PyDate, PyDateTime, PyTime};
+use pyo3::types::{PyDate, PyDateTime, PyString, PyTime};
 
 use crate::error::{AnnotatePyErr, PyRenderError, RenderError};
 use crate::filters::{
@@ -17,7 +18,7 @@ use crate::filters::{
 };
 use crate::parse::Filter;
 use crate::python_compat;
-use crate::render::common::gettext;
+use crate::render::common::{gettext, has_truthy_attr};
 use crate::render::types::{
     AsBorrowedContent, Content, ContentString, Context, IntoOwnedContent, PyContent,
 };
@@ -830,14 +831,34 @@ impl ResolveFilter for ExternalFilter {
             None => None,
         };
         let filter = self.filter.bind(py);
+        // `to_py` keeps safe content and literal arguments as `SafeString`, like Django.
+        // See <https://github.com/django/django/blob/stable/5.2.x/django/template/base.py#L741-L744>
+        let variable = variable.maybe_content().map(|content| content.to_py(py));
         let value = match arg {
-            Some(arg) => filter.call1((variable.maybe_content(), arg))?,
-            None => filter.call1((variable.maybe_content(),))?,
+            Some(arg) => filter.call1((&variable, arg.to_py(py)))?,
+            None => filter.call1((&variable,))?,
         };
-        Ok(ResolveContent::Content(Content::Py(PyContent {
-            content: value,
-            at: self.at,
-        })))
+        let safe_data = SAFEDATA.import(py, "django.utils.safestring", "SafeData")?;
+        Ok(ResolveContent::Content(match variable {
+            // The output of an `is_safe` filter is safe when its input is.
+            // See <https://github.com/django/django/blob/stable/5.2.x/django/template/base.py#L751-L754>
+            //
+            // `mark_safe` leaves objects with `__html__` unchanged.
+            // See <https://github.com/django/django/blob/stable/5.2.x/django/utils/safestring.py#L74-L78>
+            Some(variable)
+                if variable.is_instance(safe_data)?
+                    && has_truthy_attr(filter, intern!(py, "is_safe"))?
+                    && value.getattr_opt(intern!(py, "__html__"))?.is_none() =>
+            {
+                Content::String(ContentString::HtmlSafe(
+                    value.str()?.extract::<String>()?.into(),
+                ))
+            }
+            _ => Content::Py(PyContent {
+                content: value,
+                at: self.at,
+            }),
+        }))
     }
 }
 
@@ -878,13 +899,27 @@ impl ResolveFilter for LastFilter {
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
-        _context: &mut Context,
+        context: &mut Context,
         _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let ResolveContent::Content(content) = variable else {
             return Ok(ResolveContent::Content("".as_content()));
         };
+
+        // Django's `last` is `is_safe`, so the last character of a safe string is safe.
+        // `resolve_string` and `map_content` keep track of that.
+        // See <https://github.com/django/django/blob/stable/5.2.x/django/template/defaultfilters.py#L619-L625>
+        let is_string = match &content {
+            Content::Py(PyContent { content, .. }) => content.is_instance_of::<PyString>(),
+            content => matches!(content, Content::String(_)),
+        };
+        if is_string {
+            let string = content.resolve_string(py, template, context)?;
+            return Ok(ResolveContent::Content(string.map_content(|s| {
+                s.chars().next_back().map_or(s, |c| c.to_string().into())
+            })));
+        }
 
         let obj = content.to_py(py);
 

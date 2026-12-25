@@ -30,6 +30,18 @@ def test_load_and_render_multiple_filters(assert_render):
     )
 
 
+def test_is_safe_filter(assert_render):
+    template = (
+        "{% load custom_filters %}{{ a|without_first }} {{ a|safe|without_first }}"
+    )
+    assert_render(template=template, context={"a": "a<b>"}, expected="&lt;b&gt; <b>")
+
+
+def test_filter_receives_safe_strings(assert_render):
+    template = "{% load custom_filters %}{{ a|safe|is_safe_data:'b' }}"
+    assert_render(template=template, context={"a": "a"}, expected="(True, True)")
+
+
 def test_load_and_render_multiple_filter_libraries(assert_render):
     template = "{% load custom_filters more_filters %}{{ num|double|square }}"
     assert_render(template=template, context={"num": 2}, expected="16")
