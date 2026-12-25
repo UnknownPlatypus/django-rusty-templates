@@ -326,7 +326,7 @@ impl ResolveFilter for AddFilter {
             )?
             .expect_content("missing argument in context should already have raised");
         Ok(ResolveContent::Content(
-            match (variable.to_bigint(), right.to_bigint()) {
+            match (variable.to_bigint(py), right.to_bigint(py)) {
                 (Some(variable), Some(right)) => Content::Int(variable + right),
                 _ => {
                     let variable = variable.to_py(py);
@@ -402,7 +402,7 @@ impl ResolveFilter for CenterFilter {
             )?
             .expect_content("missing argument in context should already have raised");
 
-        let size = arg.resolve_usize(self.argument.at, template_name, template.0)?;
+        let size = arg.resolve_usize(py, self.argument.at, template_name, template.0)?;
 
         // Python's `str.center` counts characters, not bytes.
         let length = content.as_raw().chars().count();
@@ -669,7 +669,7 @@ impl ResolveFilter for DivisibleByFilter {
             )?
             .expect_content("missing argument in context should already have raised");
 
-        let Some(right_val) = right.to_bigint() else {
+        let Some(right_val) = right.to_bigint(py) else {
             return Err(
                 pyo3::exceptions::PyTypeError::new_err("Integer argument expected")
                     .annotate(py, self.argument.at, "here", template)
@@ -685,7 +685,7 @@ impl ResolveFilter for DivisibleByFilter {
             .into());
         }
 
-        let Some(left_val) = variable.to_bigint() else {
+        let Some(left_val) = variable.to_bigint(py) else {
             let value_str = variable.render(py, template, context)?;
             let msg = format!("invalid literal for int() with base 10: '{value_str}'");
 
@@ -1347,7 +1347,7 @@ impl ResolveFilter for WordwrapFilter {
             .expect_content("missing argument in context should already have raised");
 
         // Check for negative values before converting to usize
-        if let Some(bigint) = arg.to_bigint()
+        if let Some(bigint) = arg.to_bigint(py)
             && let Some(n) = bigint.to_isize()
             && n <= 0
         {
@@ -1358,7 +1358,7 @@ impl ResolveFilter for WordwrapFilter {
             .into());
         }
 
-        let width = match arg.resolve_usize(self.argument.at, template_name, template.0) {
+        let width = match arg.resolve_usize(py, self.argument.at, template_name, template.0) {
             Ok(w) => w,
             Err(PyRenderError::RenderError(RenderError::OverflowError { .. })) => usize::MAX,
             Err(e) => return Err(e),

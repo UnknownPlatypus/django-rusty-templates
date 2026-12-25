@@ -154,6 +154,15 @@ def test_center_argument_bool(assert_render, value):
     assert_render(template, context, expected)
 
 
+@pytest.mark.parametrize("width", ["' 6 '", "string", "float"])
+def test_center_argument_converted_by_int(assert_render, width):
+    template = f"{{{{ foo|center:{width} }}}}"
+    context = {"foo": "test", "string": " 6 ", "float": 6.5}
+    expected = " test "
+
+    assert_render(template, context, expected)
+
+
 def test_center_argument_negative_integer(assert_render):
     template = "{{ foo|center:-5 }}"
     context = {"foo": "test"}

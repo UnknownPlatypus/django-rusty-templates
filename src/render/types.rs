@@ -23,6 +23,7 @@ use crate::error::{
 };
 use crate::loaders::Origin;
 use crate::parse::{Block, CycleId};
+use crate::python_compat;
 use crate::render::FileName;
 use crate::template::django_rusty_templates::{Engine, Template, get_template, select_template};
 use crate::utils::PyResultMethods;
@@ -638,10 +639,10 @@ impl<'t, 'py> Content<'t, 'py> {
         }
     }
 
-    pub fn to_bigint(&self) -> Option<BigInt> {
+    pub fn to_bigint(&self, py: Python<'_>) -> Option<BigInt> {
         match self {
             Self::Int(left) => Some(left.clone()),
-            Self::String(left) => left.as_raw().parse::<BigInt>().ok(),
+            Self::String(left) => python_compat::parse_int(py, left.as_raw()),
             Self::Float(left) => left.trunc().to_bigint(),
             Self::Py(PyContent { content: left, .. }) => match left.extract::<BigInt>() {
                 Ok(left) => Some(left),
@@ -662,69 +663,40 @@ impl<'t, 'py> Content<'t, 'py> {
     /// Convert Content to usize, providing detailed errors if the conversion fails
     pub fn resolve_usize(
         self,
+        py: Python<'_>,
         argument_at: At,
         template_name: &FileName,
         template: &str,
     ) -> Result<usize, PyRenderError> {
-        match self {
-            Self::Int(n) => resolve_bigint(n, argument_at, template_name, template),
-            Self::String(s) => match s.as_raw().parse::<BigInt>() {
-                Ok(n) => resolve_bigint(n, argument_at, template_name, template),
-                Err(_) => Err(RenderError::InvalidArgumentInteger(Box::new(
-                    InvalidArgumentInteger {
-                        argument: format!("'{}'", s.as_raw()),
-                        argument_at: argument_at.into(),
-                        src: NamedSource::new(template_name.template_name(), template.to_string()),
-                    },
-                ))
-                .into()),
-            },
-            Self::Float(f) => match f.trunc().to_bigint() {
-                Some(n) => resolve_bigint(n, argument_at, template_name, template),
-                None => Err(
-                    RenderError::InvalidArgumentFloat(Box::new(InvalidArgumentFloat {
-                        argument: f.to_string(),
-                        argument_at: argument_at.into(),
-                        src: NamedSource::new(template_name.template_name(), template.to_string()),
-                    }))
-                    .into(),
-                ),
-            },
-            Self::Py(PyContent { content: obj, .. }) => match obj.extract::<BigInt>() {
-                Ok(n) => resolve_bigint(n, argument_at, template_name, template),
-                Err(_) => {
-                    let argument = obj.to_string();
-                    let argument_at = argument_at.into();
-                    match obj.extract::<f64>() {
-                        Ok(_) => Err(RenderError::InvalidArgumentFloat(Box::new(
-                            InvalidArgumentFloat {
-                                argument,
-                                argument_at,
-                                src: NamedSource::new(
-                                    template_name.template_name(),
-                                    template.to_string(),
-                                ),
-                            },
-                        ))
-                        .into()),
-                        Err(_) => Err(RenderError::InvalidArgumentInteger(Box::new(
-                            InvalidArgumentInteger {
-                                argument,
-                                argument_at,
-                                src: NamedSource::new(
-                                    template_name.template_name(),
-                                    template.to_string(),
-                                ),
-                            },
-                        ))
-                        .into()),
-                    }
-                }
-            },
-            Self::Bool(true) => Ok(1),
-            Self::Bool(false) => Ok(0),
+        if let Some(n) = self.to_bigint(py) {
+            return resolve_bigint(n, argument_at, template_name, template);
         }
+        let (argument, is_float) = match self {
+            Self::String(s) => (format!("'{}'", s.as_raw()), false),
+            Self::Float(f) => (f.to_string(), true),
+            Self::Py(PyContent { content, .. }) => {
+                (content.to_string(), content.extract::<f64>().is_ok())
+            }
+            Self::Int(_) | Self::Bool(_) => unreachable!("always converts to an integer"),
+        };
+        let argument_at = argument_at.into();
+        let src = NamedSource::new(template_name.template_name(), template.to_string());
+        Err(if is_float {
+            RenderError::InvalidArgumentFloat(Box::new(InvalidArgumentFloat {
+                argument,
+                argument_at,
+                src,
+            }))
+        } else {
+            RenderError::InvalidArgumentInteger(Box::new(InvalidArgumentInteger {
+                argument,
+                argument_at,
+                src,
+            }))
+        }
+        .into())
     }
+
     pub fn to_bool(&self) -> PyResult<bool> {
         Ok(match self {
             Self::Bool(b) => *b,

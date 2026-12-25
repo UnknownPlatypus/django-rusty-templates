@@ -39,6 +39,11 @@ def test_add_integer_strings(assert_render):
     assert_render(template=template, context={"foo": "2"}, expected="5")
 
 
+def test_add_padded_integer_string(assert_render):
+    template = "{{ items|length|center:9|add:1 }}"
+    assert_render(template=template, context={"items": False}, expected="1")
+
+
 def test_add_strings(assert_render):
     template = "{{ foo|add:'def' }}"
     assert_render(template=template, context={"foo": "abc"}, expected="abcdef")

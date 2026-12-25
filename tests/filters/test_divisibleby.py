@@ -65,6 +65,11 @@ def test_divisibleby_string_number(assert_render):
     assert_render(template, context, expected)
 
 
+def test_divisibleby_padded_string_number(assert_render):
+    template = "{{ a|length|center:9|divisibleby:2 }}"
+    assert_render(template, {}, "True")
+
+
 def test_divisibleby_large_numbers(assert_render):
     large_num = 10**50
     template = f"{{{{ {large_num}|divisibleby:10 }}}}"

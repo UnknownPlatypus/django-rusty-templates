@@ -1945,7 +1945,7 @@ impl Render for Lorem {
             string_if_invalid,
         )?;
         let val = match count_content {
-            ResolveContent::Content(c) => c.to_bigint().and_then(|n| n.to_i64()).unwrap_or(1),
+            ResolveContent::Content(c) => c.to_bigint(py).and_then(|n| n.to_i64()).unwrap_or(1),
             ResolveContent::Missing(_) => 1,
         };
 
