@@ -93,15 +93,22 @@ def test_include_with_attribute_only(assert_render):
     assert_render(template=template, context=context, expected=expected)
 
 
-@pytest.mark.parametrize("only", ["", " only"])
-def test_include_with_block_super(assert_render, only):
-    template = (
-        "{% extends 'base.txt' %}{% block header %}"
-        "{% include 'name_snippet.txt' with greeting='Hi' person=block.super"
-        + only
-        + " %}{% endblock header %}"
-    )
-    assert_render(template=template, context={}, expected="Hi, # Header!\n\n\n")
+def test_include_with_block_super(assert_render):
+    template = """{% extends 'extends/parent_for.txt' %}
+{% block opt %}{% include 'name_snippet.txt' with greeting='Hi' person=block.super %}{% endblock %}
+"""
+    context = {"numbers": ["<b>"]}
+    expected = "_Hi, &lt;b&gt;!\n_\n"
+    assert_render(template=template, context=context, expected=expected)
+
+
+def test_include_with_block_super_only(assert_render):
+    template = """{% extends 'extends/parent_for.txt' %}
+{% block opt %}{% include 'name_snippet.txt' with greeting='Hi' person=block.super only %}{% endblock %}
+"""
+    context = {"numbers": ["<b>"]}
+    expected = "_Hi, &lt;b&gt;!\n_\n"
+    assert_render(template=template, context=context, expected=expected)
 
 
 def test_include_swap_variables(assert_render):
@@ -753,16 +760,19 @@ def test_include_missing_template_variable(assert_render_error):
 
 
 def test_include_missing_template_block_super(assert_render_error):
-    template = "{% extends 'base.txt' %}{% block header %}{% include block.super %}{% endblock header %}"
-    django_message = "# Header"
-    rusty_message = """\
-  × # Header
-   ╭────
- 1 │ {% extends 'base.txt' %}{% block header %}{% include block.super %}{% endblock header %}
-   ·                                                      ─────┬─────
-   ·                                                           ╰── here
-   ╰────
+    template = """{% extends 'base.txt' %}
+{% block header %}{% include block.super %}{% endblock header %}
 """
+    django_message = snapshot("# Header")
+    rusty_message = snapshot("""\
+  × # Header
+   ╭─[2:30]
+ 1 │ {% extends 'base.txt' %}
+ 2 │ {% block header %}{% include block.super %}{% endblock header %}
+   ·                              ─────┬─────
+   ·                                   ╰── here
+   ╰────
+""")
     assert_render_error(
         template=template,
         context={},

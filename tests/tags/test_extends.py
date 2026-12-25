@@ -759,12 +759,11 @@ def test_block_super_render_error_in_parent_block_variable_does_not_exist(
 
 
 def test_block_super_missing_include_argument_in_parent_block(engine_class):
-    parent = (
-        "{% block b %}{% include 'inc.txt' with y=foo|default:missing %}{% endblock %}"
-    )
-    child = (
-        "{% extends 'parent.txt' %}{% block b %}{{ block.super }}Child{% endblock %}"
-    )
+    parent = """{% block b %}
+{% include 'inc.txt' with y=foo|default:missing %}
+{% endblock %}"""
+    child = """{% extends 'parent.txt' %}
+{% block b %}{{ block.super }}Child{% endblock %}"""
     engine = engine_class(locmem_config({"parent.txt": parent, "inc.txt": ""}))
     assert engine.from_string(child).render({}) == "Child"
 

@@ -9,9 +9,7 @@ use pyo3::types::PyString;
 
 use dtl_lexer::types::{At, PartsIterator, TemplateString};
 
-use super::types::{
-    AsBorrowedContent, Content, ContentString, Context, IntoOwnedContent, PyContent,
-};
+use super::types::{AsBorrowedContent, Content, ContentString, Context, PyContent};
 use super::{
     Evaluate, FileName, Render, RenderResult, Resolve, ResolveContent, ResolveFailures,
     ResolveResult, StringIfInvalid,
@@ -250,16 +248,15 @@ impl Resolve for BlockSuper {
             )
             .map(|content| content.to_string());
         let rendered = match rendered {
-            Ok(content) => Ok(content.into_content()),
-            Err(error) => match error {
-                PyRenderError::RenderError(RenderError::ArgumentDoesNotExist(..)) => {
-                    Ok(Cow::Borrowed("").as_content())
-                }
-                _ => Err(error),
-            },
+            Err(PyRenderError::RenderError(RenderError::ArgumentDoesNotExist(..))) => {
+                Ok(String::new())
+            }
+            rendered => rendered,
         };
         context.block = Some((block, template));
-        Ok(ResolveContent::Content(rendered?))
+        Ok(ResolveContent::Content(Content::String(
+            ContentString::HtmlSafe(Cow::Owned(rendered?)),
+        )))
     }
 }
 
