@@ -1147,18 +1147,18 @@ fn resolve_template_name<'t, 'py>(
             ContentString::String(Cow::Borrowed(&relative.path)),
         )),
     };
-    match resolved_template_name {
-        ResolveContent::Content(included_template_name) => Ok(included_template_name),
-        ResolveContent::Missing(_) => {
-            let error = TemplateDoesNotExist::new_err("No template names provided").annotate(
-                py,
-                template_at(included_template_name),
-                "This variable is not in the context",
-                template,
-            );
-            Err(error.into())
-        }
-    }
+    let label = match resolved_template_name {
+        ResolveContent::Content(Content::String(name)) if name.as_raw().is_empty() => "here",
+        ResolveContent::Content(name) => return Ok(name),
+        ResolveContent::Missing(_) => "This variable is not in the context",
+    };
+    let error = TemplateDoesNotExist::new_err("No template names provided").annotate(
+        py,
+        template_at(included_template_name),
+        label,
+        template,
+    );
+    Err(error.into())
 }
 
 fn invalid_template_name(

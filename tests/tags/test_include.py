@@ -668,7 +668,7 @@ def test_include_missing_filter_variable(assert_render_error):
    ╭────
  1 │ {% include missing|add:3 %}
    ·            ─────┬─────
-   ·                 ╰── This variable is not in the context
+   ·                 ╰── here
    ╰────
 """
     assert_render_error(

@@ -41,14 +41,27 @@ impl Resolve for Filter {
         failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let left = self.left.resolve(
+        let left = match self.left.resolve(
             py,
             template,
             template_name,
             context,
             failures,
             string_if_invalid,
-        )?;
+        )? {
+            ResolveContent::Content(content) => content,
+            ResolveContent::Missing(_)
+                if failures == ResolveFailures::IgnoreVariableDoesNotExist =>
+            {
+                Content::Py(PyContent {
+                    content: py.None().into_bound(py),
+                    at: self.all_at,
+                })
+            }
+            ResolveContent::Missing(_) if !string_if_invalid.is_set() => "".as_content(),
+            // Django skips the filters when `string_if_invalid` is set.
+            missing @ ResolveContent::Missing(_) => return Ok(missing),
+        };
         match &self.filter {
             FilterType::Add(filter) => filter.resolve(
                 left,
@@ -56,7 +69,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::AddSlashes(filter) => filter.resolve(
@@ -65,7 +77,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Capfirst(filter) => filter.resolve(
@@ -74,7 +85,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Center(filter) => filter.resolve(
@@ -83,7 +93,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Cut(filter) => filter.resolve(
@@ -92,7 +101,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Default(filter) => filter.resolve(
@@ -101,7 +109,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::DefaultIfNone(filter) => filter.resolve(
@@ -110,7 +117,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::DivisibleBy(filter) => filter.resolve(
@@ -119,7 +125,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Date(filter) => filter.resolve(
@@ -128,7 +133,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Escape(filter) => filter.resolve(
@@ -137,7 +141,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Escapejs(filter) => filter.resolve(
@@ -146,7 +149,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::External(filter) => filter.resolve(
@@ -155,7 +157,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::ForceEscape(filter) => filter.resolve(
@@ -164,7 +165,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Last(filter) => filter.resolve(
@@ -173,7 +173,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Lower(filter) => filter.resolve(
@@ -182,7 +181,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Length(filter) => filter.resolve(
@@ -191,7 +189,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Safe(filter) => filter.resolve(
@@ -200,7 +197,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Slugify(filter) => filter.resolve(
@@ -209,7 +205,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Title(filter) => filter.resolve(
@@ -218,7 +213,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Upper(filter) => filter.resolve(
@@ -227,7 +221,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Wordcount(filter) => filter.resolve(
@@ -236,7 +229,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Wordwrap(filter) => filter.resolve(
@@ -245,7 +237,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
             FilterType::Yesno(filter) => filter.resolve(
@@ -254,7 +245,6 @@ impl Resolve for Filter {
                 template,
                 template_name,
                 context,
-                failures,
                 string_if_invalid,
             ),
         }
@@ -262,15 +252,13 @@ impl Resolve for Filter {
 }
 
 pub trait ResolveFilter {
-    #[allow(clippy::too_many_arguments)]
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py>;
 }
@@ -278,18 +266,14 @@ pub trait ResolveFilter {
 impl ResolveFilter for AddSlashesFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content_string = content.resolve_string(py, template, context)?;
+        let content_string = variable.resolve_string(py, template, context)?;
         Ok(ResolveContent::Content(content_string.map_content(|raw| {
             Cow::Owned(
                 raw.replace('\\', r"\\")
@@ -303,17 +287,13 @@ impl ResolveFilter for AddSlashesFilter {
 impl ResolveFilter for AddFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(variable) = variable else {
-            return Ok(variable);
-        };
         let right = self
             .argument
             .resolve(
@@ -347,18 +327,14 @@ impl ResolveFilter for AddFilter {
 impl ResolveFilter for CapfirstFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = content
+        let content = variable
             .resolve_string(py, template, context)?
             .map_content(|content| {
                 let mut chars = content.chars();
@@ -374,22 +350,14 @@ impl ResolveFilter for CapfirstFilter {
 impl ResolveFilter for CenterFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let content = match variable {
-            ResolveContent::Content(content) => content.resolve_string(py, template, context)?,
-            // Django centers an unset `string_if_invalid`.
-            ResolveContent::Missing(_) if !string_if_invalid.is_set() => {
-                ContentString::String("".into())
-            }
-            missing @ ResolveContent::Missing(_) => return Ok(missing),
-        };
+        let content = variable.resolve_string(py, template, context)?;
         let arg = self
             .argument
             .resolve(
@@ -437,18 +405,13 @@ fn cut(source: Cow<'_, str>, value: &str) -> String {
 impl ResolveFilter for CutFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(variable) = variable else {
-            return Ok(ResolveContent::Content("".as_content()));
-        };
-
         let arg = self
             .argument
             .resolve(
@@ -489,55 +452,44 @@ impl ResolveFilter for CutFilter {
 impl ResolveFilter for DefaultFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        match variable {
-            ResolveContent::Content(left)
-                if left
-                    .to_bool()
-                    .map_err(|err| err.annotate(py, self.at, "here", template))? =>
-            {
-                Ok(ResolveContent::Content(left))
-            }
-            content @ ResolveContent::Missing(_)
-                if string_if_invalid.is_set()
-                    && !matches!(failures, ResolveFailures::IgnoreVariableDoesNotExist) =>
-            {
-                Ok(content)
-            }
-            _ => self.argument.resolve(
-                py,
-                template,
-                template_name,
-                context,
-                ResolveFailures::Raise,
-                string_if_invalid,
-            ),
+        if variable
+            .to_bool()
+            .map_err(|err| err.annotate(py, self.at, "here", template))?
+        {
+            return Ok(ResolveContent::Content(variable));
         }
+        self.argument.resolve(
+            py,
+            template,
+            template_name,
+            context,
+            ResolveFailures::Raise,
+            string_if_invalid,
+        )
     }
 }
 
 impl ResolveFilter for DefaultIfNoneFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         match variable {
-            ResolveContent::Content(Content::Py(PyContent {
+            Content::Py(PyContent {
                 content: ref value, ..
-            })) if value.is_none() => self.argument.resolve(
+            }) if value.is_none() => self.argument.resolve(
                 py,
                 template,
                 template_name,
@@ -545,19 +497,7 @@ impl ResolveFilter for DefaultIfNoneFilter {
                 ResolveFailures::Raise,
                 string_if_invalid,
             ),
-            ResolveContent::Missing(_)
-                if matches!(failures, ResolveFailures::IgnoreVariableDoesNotExist) =>
-            {
-                self.argument.resolve(
-                    py,
-                    template,
-                    template_name,
-                    context,
-                    ResolveFailures::Raise,
-                    string_if_invalid,
-                )
-            }
-            content => Ok(content),
+            content => Ok(ResolveContent::Content(content)),
         }
     }
 }
@@ -565,18 +505,13 @@ impl ResolveFilter for DefaultIfNoneFilter {
 impl ResolveFilter for DateFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(value) = variable else {
-            return Ok(ResolveContent::Content("".as_content()));
-        };
-
         let fmt = match &self.argument {
             Some(arg) => arg
                 .resolve(
@@ -595,7 +530,7 @@ impl ResolveFilter for DateFilter {
             }
         };
 
-        let value = value.to_py(py);
+        let value = variable.to_py(py);
 
         let is_valid = value.is_instance_of::<PyDate>()
             || value.is_instance_of::<PyTime>()
@@ -629,22 +564,13 @@ impl ResolveFilter for DateFilter {
 impl ResolveFilter for DivisibleByFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(variable) = variable else {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "invalid literal for int() with base 10: 'None'",
-            )
-            .annotate(py, self.at, "here", template)
-            .into());
-        };
-
         if let Content::Py(PyContent {
             content: ref obj, ..
         }) = variable
@@ -703,18 +629,14 @@ impl ResolveFilter for DivisibleByFilter {
 impl ResolveFilter for EscapeFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         _context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = match content {
+        let content = match variable {
             Content::String(ContentString::HtmlSafe(content)) => content,
             Content::String(content) => {
                 let mut encoded = String::new();
@@ -787,18 +709,14 @@ fn escapejs(value: &str) -> String {
 impl ResolveFilter for EscapejsFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = escapejs(content.resolve_string(py, template, context)?.as_raw());
+        let content = escapejs(variable.resolve_string(py, template, context)?.as_raw());
         Ok(ResolveContent::Content(Content::String(
             ContentString::HtmlSafe(content.into()),
         )))
@@ -808,12 +726,11 @@ impl ResolveFilter for EscapejsFilter {
 impl ResolveFilter for ExternalFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let arg = match &self.argument {
@@ -831,8 +748,8 @@ impl ResolveFilter for ExternalFilter {
         };
         let filter = self.filter.bind(py);
         let value = match arg {
-            Some(arg) => filter.call1((variable.maybe_content(), arg))?,
-            None => filter.call1((variable.maybe_content(),))?,
+            Some(arg) => filter.call1((variable, arg))?,
+            None => filter.call1((variable,))?,
         };
         Ok(ResolveContent::Content(Content::Py(PyContent {
             content: value,
@@ -844,25 +761,24 @@ impl ResolveFilter for ExternalFilter {
 impl ResolveFilter for ForceEscapeFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let variable = match variable {
             // We want to re-run the escape filter even if the content has already been resolved to safe HTML
-            ResolveContent::Content(Content::String(ContentString::HtmlSafe(c))) => {
-                ResolveContent::Content(Content::String(ContentString::String(c)))
+            Content::String(ContentString::HtmlSafe(c)) => {
+                Content::String(ContentString::String(c))
             }
-            ResolveContent::Content(Content::Py(PyContent { content, at })) => {
+            Content::Py(PyContent { content, at }) => {
                 let content = content
                     .str()
                     .map_err(|error| error.annotate(py, at, "here", template))?
                     .extract::<String>()?;
-                ResolveContent::Content(content.into_content())
+                content.into_content()
             }
             other => other,
         };
@@ -872,7 +788,6 @@ impl ResolveFilter for ForceEscapeFilter {
             template,
             template_name,
             context,
-            failures,
             string_if_invalid,
         )
     }
@@ -881,19 +796,14 @@ impl ResolveFilter for ForceEscapeFilter {
 impl ResolveFilter for LastFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         _context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(ResolveContent::Content("".as_content()));
-        };
-
-        let obj = content.to_py(py);
+        let obj = variable.to_py(py);
 
         match obj.get_item(-1) {
             Ok(last) => Ok(ResolveContent::Content(Content::Py(PyContent {
@@ -915,18 +825,14 @@ impl ResolveFilter for LastFilter {
 impl ResolveFilter for LowerFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = content
+        let content = variable
             .resolve_string(py, template, context)?
             .map_content(|content| Cow::Owned(content.to_lowercase()));
         Ok(ResolveContent::Content(content))
@@ -936,22 +842,17 @@ impl ResolveFilter for LowerFilter {
 impl ResolveFilter for LengthFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         _py: Python<'py>,
         _template: TemplateString<'t>,
         _template_name: &'t FileName,
         _context: &mut Context,
-        _failures: ResolveFailures,
-        string_if_invalid: StringIfInvalid<'t>,
+        _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let len = match variable {
-            ResolveContent::Missing(_) if !string_if_invalid.is_set() => 0,
-            content @ ResolveContent::Missing(_) => return Ok(content),
-            ResolveContent::Content(Content::String(s)) => s.as_raw().chars().count(),
-            ResolveContent::Content(Content::Py(PyContent { content: obj, .. })) => {
-                obj.len().unwrap_or(0)
-            }
-            ResolveContent::Content(Content::Int(_) | Content::Float(_) | Content::Bool(_)) => 0,
+            Content::String(s) => s.as_raw().chars().count(),
+            Content::Py(PyContent { content: obj, .. }) => obj.len().unwrap_or(0),
+            Content::Int(_) | Content::Float(_) | Content::Bool(_) => 0,
         };
 
         Ok(ResolveContent::Content(Content::Int(
@@ -963,18 +864,14 @@ impl ResolveFilter for LengthFilter {
 impl ResolveFilter for SafeFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         _context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = match content {
+        let content = match variable {
             Content::String(content) => content.into_raw(),
             Content::Int(n) => Cow::Owned(n.to_string()),
             Content::Float(n) => Cow::Owned(n.to_string()),
@@ -1028,18 +925,14 @@ pub fn slugify(content: Cow<str>) -> Cow<str> {
 impl ResolveFilter for SlugifyFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         _context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = match content {
+        let content = match variable {
             Content::Py(PyContent { content, at }) => {
                 let slug = slugify(Cow::Owned(
                     content
@@ -1070,18 +963,14 @@ impl ResolveFilter for SlugifyFilter {
 impl ResolveFilter for TitleFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(ResolveContent::Content("".as_content()));
-        };
-        let content_string = content.resolve_string(py, template, context)?;
+        let content_string = variable.resolve_string(py, template, context)?;
 
         Ok(ResolveContent::Content(content_string.map_content(
             |content| {
@@ -1123,18 +1012,14 @@ impl ResolveFilter for TitleFilter {
 impl ResolveFilter for UpperFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(variable);
-        };
-        let content = match content.resolve_string(py, template, context)? {
+        let content = match variable.resolve_string(py, template, context)? {
             // Django's `upper` is not `is_safe`, so a safe input is escaped again.
             ContentString::HtmlSafe(content) => ContentString::HtmlUnsafe(content),
             content => content,
@@ -1147,28 +1032,20 @@ impl ResolveFilter for UpperFilter {
 impl ResolveFilter for WordcountFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
-        string_if_invalid: StringIfInvalid<'t>,
+        _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let content = match variable {
-            ResolveContent::Content(content) => {
-                let content_string = content.resolve_string(py, template, context)?;
-                let word_count = content_string
-                    .as_raw()
-                    .split(dtl_lexer::python_compat::is_whitespace)
-                    .filter(|word| !word.is_empty())
-                    .count();
-                Content::Int(word_count.into())
-            }
-            ResolveContent::Missing(_) if !string_if_invalid.is_set() => Content::Int(0.into()),
-            content @ ResolveContent::Missing(_) => return Ok(content),
-        };
-        Ok(ResolveContent::Content(content))
+        let word_count = variable
+            .resolve_string(py, template, context)?
+            .as_raw()
+            .split(dtl_lexer::python_compat::is_whitespace)
+            .filter(|word| !word.is_empty())
+            .count();
+        Ok(ResolveContent::Content(Content::Int(word_count.into())))
     }
 }
 
@@ -1327,19 +1204,14 @@ fn wordwrap(text: &str, width: usize) -> String {
 impl ResolveFilter for WordwrapFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let ResolveContent::Content(content) = variable else {
-            return Ok(ResolveContent::Content("".as_content()));
-        };
-
-        let text = content.resolve_string(py, template, context)?;
+        let text = variable.resolve_string(py, template, context)?;
 
         let arg = self
             .argument
@@ -1381,12 +1253,11 @@ impl ResolveFilter for WordwrapFilter {
 impl ResolveFilter for YesnoFilter {
     fn resolve<'t, 'py>(
         &self,
-        variable: ResolveContent<'t, 'py>,
+        variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         template_name: &'t FileName,
         context: &mut Context,
-        _failures: ResolveFailures,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let arg_string = match &self.argument {
@@ -1411,16 +1282,16 @@ impl ResolveFilter for YesnoFilter {
         let bits: Vec<&str> = arg_string.split(',').collect();
         let (yes, no, maybe) = match bits.as_slice() {
             // If less than 2 values, return the original value
-            [] | [_] => return Ok(variable),
+            [] | [_] => return Ok(ResolveContent::Content(variable)),
             [yes, no] => (yes, no, no),
             [yes, no, maybe, ..] => (yes, no, maybe),
         };
 
         let result = match variable {
-            ResolveContent::Content(Content::Py(PyContent {
+            Content::Py(PyContent {
                 content: ref obj, ..
-            })) if obj.is_none() => maybe,
-            ResolveContent::Content(content) => match content.to_bool() {
+            }) if obj.is_none() => maybe,
+            content => match content.to_bool() {
                 Ok(true) => yes,
                 Ok(false) => no,
                 Err(error) => {
@@ -1428,8 +1299,6 @@ impl ResolveFilter for YesnoFilter {
                     return Err(error.into());
                 }
             },
-            ResolveContent::Missing(_) if !string_if_invalid.is_set() => no,
-            content @ ResolveContent::Missing(_) => return Ok(content),
         };
 
         Ok(ResolveContent::Content(Content::String(
