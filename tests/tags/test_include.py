@@ -701,6 +701,26 @@ def test_include_missing_filter_variable(assert_render_error):
     )
 
 
+def test_include_empty_filter_variable(assert_render_error):
+    template = "{% include empty|lower %}"
+    django_message = snapshot("No template names provided")
+    rusty_message = snapshot("""\
+  × No template names provided
+   ╭────
+ 1 │ {% include empty|lower %}
+   ·            ─────┬─────
+   ·                 ╰── here
+   ╰────
+""")
+    assert_render_error(
+        template=template,
+        context={"empty": ""},
+        exception=TemplateDoesNotExist,
+        django_message=django_message,
+        rusty_message=rusty_message,
+    )
+
+
 def test_include_missing_template_string(assert_render_error):
     template = "{% include 'missing.txt' %}"
     django_message = snapshot("missing.txt")

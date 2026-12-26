@@ -13,7 +13,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyNone, PyString, PyTuple};
 
 use crate::render::lorem::{COMMON_WORDS_LEN, paragraphs, words};
 use dtl_lexer::tag::lorem::LoremMethod;
-use dtl_lexer::types::{At, TemplateString};
+use dtl_lexer::types::{At, PartsIterator, TemplateString};
 
 use super::types::{
     AsBorrowedContent, BlockData, Content, ContentString, Context, IncludeTemplateKey, PyContent,
@@ -1116,6 +1116,17 @@ fn template_at(template_name: &IncludeTemplateName) -> At {
     }
 }
 
+/// Filters receive a missing variable as `""`, so look for it under them.
+fn is_missing(element: &TagElement, template: TemplateString<'_>, context: &Context) -> bool {
+    match element {
+        TagElement::Filter(filter) => is_missing(&filter.left, template, context),
+        TagElement::Variable(Variable::Variable(at)) => PartsIterator::new(template, *at)
+            .next()
+            .is_some_and(|(name, _)| context.get(name).is_none()),
+        _ => false,
+    }
+}
+
 fn resolve_template_name<'t, 'py>(
     py: Python<'py>,
     included_template_name: &'t IncludeTemplateName,
@@ -1147,18 +1158,27 @@ fn resolve_template_name<'t, 'py>(
             ContentString::String(Cow::Borrowed(&relative.path)),
         )),
     };
-    match resolved_template_name {
-        ResolveContent::Content(included_template_name) => Ok(included_template_name),
-        ResolveContent::Missing(_) => {
-            let error = TemplateDoesNotExist::new_err("No template names provided").annotate(
-                py,
-                template_at(included_template_name),
-                "This variable is not in the context",
-                template,
-            );
-            Err(error.into())
+    let missing = match resolved_template_name {
+        ResolveContent::Content(Content::String(name)) if name.as_raw().is_empty() => {
+            match included_template_name {
+                IncludeTemplateName::Variable(element) => is_missing(element, template, context),
+                _ => false,
+            }
         }
-    }
+        ResolveContent::Content(name) => return Ok(name),
+        ResolveContent::Missing(_) => true,
+    };
+    let label = match missing {
+        true => "This variable is not in the context",
+        false => "here",
+    };
+    let error = TemplateDoesNotExist::new_err("No template names provided").annotate(
+        py,
+        template_at(included_template_name),
+        label,
+        template,
+    );
+    Err(error.into())
 }
 
 fn invalid_template_name(
