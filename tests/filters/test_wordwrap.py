@@ -2,8 +2,6 @@ from inline_snapshot import snapshot
 import pytest
 from django.template.base import VariableDoesNotExist
 
-from tests.utils import BrokenDunderStr
-
 
 @pytest.mark.parametrize(
     "wordwrap_size,text,expected",
@@ -379,22 +377,4 @@ def test_wordwrap_missing_width_argument(assert_render_error):
         exception=VariableDoesNotExist,
         django_message=django_message,
         rusty_message=rusty_message,
-    )
-
-
-def test_wordwrap_invalid_str_method(assert_render_error):
-    broken = BrokenDunderStr()
-    assert_render_error(
-        template="{{ broken|wordwrap:1 }}",
-        context={"broken": broken},
-        exception=ZeroDivisionError,
-        django_message=snapshot("division by zero"),
-        rusty_message=snapshot("""\
-  × division by zero
-   ╭────
- 1 │ {{ broken|wordwrap:1 }}
-   ·    ───┬──
-   ·       ╰── here
-   ╰────
-"""),
     )

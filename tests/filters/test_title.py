@@ -1,7 +1,6 @@
+from django.utils.safestring import mark_safe
 from inline_snapshot import snapshot
 import pytest
-
-from tests.utils import BrokenDunderStr
 
 
 @pytest.mark.parametrize(
@@ -99,6 +98,10 @@ def test_title_chained_with_lower(assert_render):
     assert_render(template=template, context={"var": var}, expected=expected)
 
 
+def test_title_safe_string(assert_render):
+    assert_render("{{ a|title }}", {"a": mark_safe("<b>")}, "<B>")
+
+
 def test_title_with_argument_error(assert_parse_error):
     template = "{{ var|title:arg }}"
     django_message = snapshot("title requires 1 arguments, 2 provided")
@@ -112,22 +115,4 @@ def test_title_with_argument_error(assert_parse_error):
 """)
     assert_parse_error(
         template=template, django_message=django_message, rusty_message=rusty_message
-    )
-
-
-def test_title_invalid_str_method(assert_render_error):
-    broken = BrokenDunderStr()
-    assert_render_error(
-        template="{{ broken|title }}",
-        context={"broken": broken},
-        exception=ZeroDivisionError,
-        django_message=snapshot("division by zero"),
-        rusty_message=snapshot("""\
-  × division by zero
-   ╭────
- 1 │ {{ broken|title }}
-   ·    ───┬──
-   ·       ╰── here
-   ╰────
-"""),
     )

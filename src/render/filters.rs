@@ -4,7 +4,6 @@ use html_escape::encode_quoted_attribute_to_string;
 use num_traits::{ToPrimitive, Zero};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::PyType;
 use pyo3::types::{PyDate, PyDateTime, PyTime};
 
 use crate::error::{AnnotatePyErr, PyRenderError, RenderError};
@@ -18,15 +17,12 @@ use crate::filters::{
 use crate::parse::Filter;
 use crate::python_compat;
 use crate::render::common::gettext;
-use crate::render::types::{
-    AsBorrowedContent, Content, ContentString, Context, IntoOwnedContent, PyContent,
-};
+use crate::render::types::{AsBorrowedContent, Content, ContentString, Context, PyContent};
 use crate::render::{FileName, StringIfInvalid};
 use crate::render::{Resolve, ResolveContent, ResolveFailures, ResolveResult};
 use dtl_lexer::types::TemplateString;
 use unicode_normalization::UnicodeNormalization;
 
-static SAFEDATA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static GET_FORMAT: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static DATE_FORMAT: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -263,24 +259,41 @@ pub trait ResolveFilter {
     ) -> ResolveResult<'t, 'py>;
 }
 
-impl ResolveFilter for AddSlashesFilter {
+/// A filter Django declares with `@stringfilter` and no argument.
+pub trait StringFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py>;
+}
+
+impl<T: StringFilter> ResolveFilter for T {
     fn resolve<'t, 'py>(
         &self,
         variable: Content<'t, 'py>,
         py: Python<'py>,
         template: TemplateString<'t>,
         _template_name: &'t FileName,
-        context: &mut Context,
+        _context: &mut Context,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let content_string = variable.resolve_string(py, template, context)?;
-        Ok(ResolveContent::Content(content_string.map_content(|raw| {
+        let value = variable.resolve_string(py, template)?;
+        Ok(ResolveContent::Content(self.apply(value)))
+    }
+}
+
+fn escape(value: &str) -> Cow<'static, str> {
+    let mut encoded = String::new();
+    encode_quoted_attribute_to_string(value, &mut encoded);
+    Cow::Owned(encoded)
+}
+
+impl StringFilter for AddSlashesFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        value.map_content(|raw| {
             Cow::Owned(
                 raw.replace('\\', r"\\")
                     .replace('"', "\\\"")
                     .replace('\'', r"\'"),
             )
-        })))
+        })
     }
 }
 
@@ -324,26 +337,15 @@ impl ResolveFilter for AddFilter {
     }
 }
 
-impl ResolveFilter for CapfirstFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = variable
-            .resolve_string(py, template, context)?
-            .map_content(|content| {
-                let mut chars = content.chars();
-                match chars.next() {
-                    Some(first) => Cow::Owned(first.to_uppercase().chain(chars).collect()),
-                    None => content,
-                }
-            });
-        Ok(ResolveContent::Content(content))
+impl StringFilter for CapfirstFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        value.map_content(|content| {
+            let mut chars = content.chars();
+            match chars.next() {
+                Some(first) => Cow::Owned(first.to_uppercase().chain(chars).collect()),
+                None => content,
+            }
+        })
     }
 }
 
@@ -357,7 +359,6 @@ impl ResolveFilter for CenterFilter {
         context: &mut Context,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let content = variable.resolve_string(py, template, context)?;
         let arg = self
             .argument
             .resolve(
@@ -371,6 +372,7 @@ impl ResolveFilter for CenterFilter {
             .expect_content("missing argument in context should already have raised");
 
         let size = arg.resolve_usize(self.argument.at, template_name, template.0)?;
+        let content = variable.resolve_string(py, template)?;
 
         // Python's `str.center` counts characters, not bytes.
         let length = content.as_raw().chars().count();
@@ -423,29 +425,17 @@ impl ResolveFilter for CutFilter {
                 string_if_invalid,
             )?
             .expect_content("missing argument in context should already have raised")
-            .resolve_string_strict(
-                py,
-                template,
-                context,
-                self.argument.at.into(),
-                template_name,
-            )?
+            .resolve_string_strict(py, template, self.argument.at.into(), template_name)?
             .into_raw();
 
-        let content_string = variable.resolve_string(py, template, context)?;
-        let result = match content_string {
-            ContentString::String(s) => ContentString::String(cut(s, &arg).into()),
-            ContentString::HtmlSafe(s) => {
-                let cut = cut(s, &arg).into();
-                match arg.as_ref() {
-                    ";" => ContentString::HtmlUnsafe(cut),
-                    _ => ContentString::HtmlSafe(cut),
-                }
-            }
-            ContentString::HtmlUnsafe(s) => ContentString::HtmlUnsafe(cut(s, &arg).into()),
+        let content = match variable.resolve_string(py, template)? {
+            // Like Django, cutting `;` may break an entity, so the result isn't safe anymore.
+            ContentString::HtmlSafe(s) if arg.as_ref() == ";" => ContentString::HtmlUnsafe(s),
+            content => content,
         };
-
-        Ok(ResolveContent::Content(Content::String(result)))
+        Ok(ResolveContent::Content(
+            content.map_content(|content| cut(content, &arg).into()),
+        ))
     }
 }
 
@@ -626,53 +616,12 @@ impl ResolveFilter for DivisibleByFilter {
     }
 }
 
-impl ResolveFilter for EscapeFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        _context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = match variable {
-            Content::String(ContentString::HtmlSafe(content)) => content,
-            Content::String(content) => {
-                let mut encoded = String::new();
-                encode_quoted_attribute_to_string(content.as_raw(), &mut encoded);
-                Cow::Owned(encoded)
-            }
-            Content::Int(n) => Cow::Owned(n.to_string()),
-            Content::Float(n) => Cow::Owned(n.to_string()),
-            Content::Py(PyContent {
-                content: object,
-                at,
-            }) => {
-                let content = object
-                    .str()
-                    .map_err(|error| error.annotate(py, at, "here", template))?
-                    .extract::<String>()?;
-                // Like Django's `conditional_escape`, leave safe strings alone.
-                #[allow(non_snake_case)]
-                let SafeData = SAFEDATA.import(py, "django.utils.safestring", "SafeData")?;
-                if object
-                    .is_instance(SafeData)
-                    .map_err(|error| error.annotate(py, at, "here", template))?
-                {
-                    Cow::Owned(content)
-                } else {
-                    let mut encoded = String::new();
-                    encode_quoted_attribute_to_string(&content, &mut encoded);
-                    Cow::Owned(encoded)
-                }
-            }
-            Content::Bool(true) => Cow::Borrowed("True"),
-            Content::Bool(false) => Cow::Borrowed("False"),
-        };
-        Ok(ResolveContent::Content(Content::String(
-            ContentString::HtmlSafe(content),
-        )))
+impl StringFilter for EscapeFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        Content::String(match value {
+            safe @ ContentString::HtmlSafe(_) => safe,
+            value => ContentString::HtmlSafe(escape(value.as_raw())),
+        })
     }
 }
 
@@ -706,20 +655,9 @@ fn escapejs(value: &str) -> String {
     result
 }
 
-impl ResolveFilter for EscapejsFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = escapejs(variable.resolve_string(py, template, context)?.as_raw());
-        Ok(ResolveContent::Content(Content::String(
-            ContentString::HtmlSafe(content.into()),
-        )))
+impl StringFilter for EscapejsFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        Content::String(ContentString::HtmlSafe(escapejs(value.as_raw()).into()))
     }
 }
 
@@ -758,38 +696,9 @@ impl ResolveFilter for ExternalFilter {
     }
 }
 
-impl ResolveFilter for ForceEscapeFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        template_name: &'t FileName,
-        context: &mut Context,
-        string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let variable = match variable {
-            // We want to re-run the escape filter even if the content has already been resolved to safe HTML
-            Content::String(ContentString::HtmlSafe(c)) => {
-                Content::String(ContentString::String(c))
-            }
-            Content::Py(PyContent { content, at }) => {
-                let content = content
-                    .str()
-                    .map_err(|error| error.annotate(py, at, "here", template))?
-                    .extract::<String>()?;
-                content.into_content()
-            }
-            other => other,
-        };
-        EscapeFilter.resolve(
-            variable,
-            py,
-            template,
-            template_name,
-            context,
-            string_if_invalid,
-        )
+impl StringFilter for ForceEscapeFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        Content::String(ContentString::HtmlSafe(escape(value.as_raw())))
     }
 }
 
@@ -822,20 +731,9 @@ impl ResolveFilter for LastFilter {
     }
 }
 
-impl ResolveFilter for LowerFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = variable
-            .resolve_string(py, template, context)?
-            .map_content(|content| Cow::Owned(content.to_lowercase()));
-        Ok(ResolveContent::Content(content))
+impl StringFilter for LowerFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        value.map_content(|content| Cow::Owned(content.to_lowercase()))
     }
 }
 
@@ -861,36 +759,9 @@ impl ResolveFilter for LengthFilter {
     }
 }
 
-impl ResolveFilter for SafeFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        _context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = match variable {
-            Content::String(content) => content.into_raw(),
-            Content::Int(n) => Cow::Owned(n.to_string()),
-            Content::Float(n) => Cow::Owned(n.to_string()),
-            Content::Py(PyContent {
-                content: object,
-                at,
-            }) => {
-                let content = object
-                    .str()
-                    .map_err(|error| error.annotate(py, at, "here", template))?
-                    .extract::<String>()?;
-                Cow::Owned(content)
-            }
-            Content::Bool(true) => Cow::Borrowed("True"),
-            Content::Bool(false) => Cow::Borrowed("False"),
-        };
-        Ok(ResolveContent::Content(Content::String(
-            ContentString::HtmlSafe(content),
-        )))
+impl StringFilter for SafeFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        Content::String(ContentString::HtmlSafe(value.into_raw()))
     }
 }
 
@@ -922,130 +793,68 @@ pub fn slugify(content: Cow<str>) -> Cow<str> {
     Cow::Owned(slug)
 }
 
-impl ResolveFilter for SlugifyFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        _context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = match variable {
-            Content::Py(PyContent { content, at }) => {
-                let slug = slugify(Cow::Owned(
-                    content
-                        .str()
-                        .map_err(|error| error.annotate(py, at, "here", template))?
-                        .extract::<String>()?,
-                ));
-                #[allow(non_snake_case)]
-                let SafeData = SAFEDATA.import(py, "django.utils.safestring", "SafeData")?;
-                match content
-                    .is_instance(SafeData)
-                    .map_err(|error| error.annotate(py, at, "here", template))?
-                {
-                    true => Content::String(ContentString::HtmlSafe(slug)),
-                    false => Content::String(ContentString::HtmlUnsafe(slug)),
-                }
-            }
-            Content::Int(content) => slugify(content.to_string().into()).into_content(),
-            Content::Float(content) => slugify(content.to_string().into()).into_content(),
-            Content::String(content) => content.map_content(slugify),
-            Content::Bool(true) => "true".as_content(),
-            Content::Bool(false) => "false".as_content(),
-        };
-        Ok(ResolveContent::Content(content))
+impl StringFilter for SlugifyFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        value.map_content(slugify)
     }
 }
 
-impl ResolveFilter for TitleFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content_string = variable.resolve_string(py, template, context)?;
+impl StringFilter for TitleFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        value.map_content(|content| {
+            let mut result = String::with_capacity(content.len());
+            let mut prev = None;
+            let mut prev_letter_was_lowercased = false;
 
-        Ok(ResolveContent::Content(content_string.map_content(
-            |content| {
-                let mut result = String::with_capacity(content.len());
-                let mut prev = None;
-                let mut prev_letter_was_lowercased = false;
+            for ch in content.chars() {
+                if ch.is_alphabetic() {
+                    // Django's special cases to trigger lowercase:
+                    // 1. After apostrophe that follows a lowercased letter
+                    // 2. After a digit
+                    let should_lowercase = match prev {
+                        Some('\'') if prev_letter_was_lowercased => true,
+                        Some(c) if c.is_ascii_digit() | c.is_alphabetic() => true,
+                        _ => false,
+                    };
 
-                for ch in content.chars() {
-                    if ch.is_alphabetic() {
-                        // Django's special cases to trigger lowercase:
-                        // 1. After apostrophe that follows a lowercased letter
-                        // 2. After a digit
-                        let should_lowercase = match prev {
-                            Some('\'') if prev_letter_was_lowercased => true,
-                            Some(c) if c.is_ascii_digit() | c.is_alphabetic() => true,
-                            _ => false,
-                        };
-
-                        if should_lowercase {
-                            result.extend(ch.to_lowercase());
-                        } else {
-                            result.extend(ch.to_uppercase());
-                        }
-                        prev_letter_was_lowercased = should_lowercase;
+                    if should_lowercase {
+                        result.extend(ch.to_lowercase());
                     } else {
-                        // Only an apostrophe directly after the letter counts.
-                        prev_letter_was_lowercased &=
-                            ch == '\'' && prev.is_some_and(char::is_alphabetic);
-                        result.push(ch);
+                        result.extend(ch.to_uppercase());
                     }
-                    prev = Some(ch);
+                    prev_letter_was_lowercased = should_lowercase;
+                } else {
+                    // Only an apostrophe directly after the letter counts.
+                    prev_letter_was_lowercased &=
+                        ch == '\'' && prev.is_some_and(char::is_alphabetic);
+                    result.push(ch);
                 }
-                Cow::Owned(result)
-            },
-        )))
+                prev = Some(ch);
+            }
+            Cow::Owned(result)
+        })
     }
 }
 
-impl ResolveFilter for UpperFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let content = match variable.resolve_string(py, template, context)? {
+impl StringFilter for UpperFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        let value = match value {
             // Django's `upper` is not `is_safe`, so a safe input is escaped again.
             ContentString::HtmlSafe(content) => ContentString::HtmlUnsafe(content),
-            content => content,
+            value => value,
         };
-        let content = content.map_content(|content| Cow::Owned(content.to_uppercase()));
-        Ok(ResolveContent::Content(content))
+        value.map_content(|content| Cow::Owned(content.to_uppercase()))
     }
 }
 
-impl ResolveFilter for WordcountFilter {
-    fn resolve<'t, 'py>(
-        &self,
-        variable: Content<'t, 'py>,
-        py: Python<'py>,
-        template: TemplateString<'t>,
-        _template_name: &'t FileName,
-        context: &mut Context,
-        _string_if_invalid: StringIfInvalid<'t>,
-    ) -> ResolveResult<'t, 'py> {
-        let word_count = variable
-            .resolve_string(py, template, context)?
+impl StringFilter for WordcountFilter {
+    fn apply<'t, 'py>(&self, value: ContentString<'t>) -> Content<'t, 'py> {
+        let word_count = value
             .as_raw()
             .split(dtl_lexer::python_compat::is_whitespace)
             .filter(|word| !word.is_empty())
             .count();
-        Ok(ResolveContent::Content(Content::Int(word_count.into())))
+        Content::Int(word_count.into())
     }
 }
 
@@ -1211,8 +1020,6 @@ impl ResolveFilter for WordwrapFilter {
         context: &mut Context,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let text = variable.resolve_string(py, template, context)?;
-
         let arg = self
             .argument
             .resolve(
@@ -1243,6 +1050,7 @@ impl ResolveFilter for WordwrapFilter {
             Err(e) => return Err(e),
         };
 
+        let text = variable.resolve_string(py, template)?;
         let wrapped = wordwrap(text.as_raw(), width);
         Ok(ResolveContent::Content(
             text.map_content(|_| Cow::Owned(wrapped)),
@@ -1273,7 +1081,7 @@ impl ResolveFilter for YesnoFilter {
                     )?
                     .expect_content("missing argument in context should already have raised");
                 arg_content
-                    .resolve_string_strict(py, template, context, arg.at.into(), template_name)?
+                    .resolve_string_strict(py, template, arg.at.into(), template_name)?
                     .into_raw()
             }
             None => Cow::Owned(gettext(py, "yes,no,maybe")?),

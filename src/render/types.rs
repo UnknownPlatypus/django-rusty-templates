@@ -29,6 +29,7 @@ use crate::utils::PyResultMethods;
 use dtl_lexer::types::{At, TemplateString};
 
 static MARK_SAFE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static SAFEDATA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
 #[derive(Debug, Clone)]
 pub struct ForLoop {
@@ -597,36 +598,48 @@ impl<'t, 'py> Content<'t, 'py> {
         Ok(render_value_in_context(output, context))
     }
 
+    /// Convert to a string like Django's `stringfilter`, which only trusts `SafeData`.
     pub fn resolve_string(
         self,
         py: Python<'_>,
         template: TemplateString<'t>,
-        context: &Context,
     ) -> PyResult<ContentString<'t>> {
         Ok(match self {
             Self::String(content) => content,
             Self::Float(content) => ContentString::String(content.to_string().into()),
             Self::Int(content) => ContentString::String(content.to_string().into()),
             Self::Py(PyContent { content, at }) => {
-                return resolve_python(py, content, at, template, context);
+                let string = content
+                    .str()
+                    .map_err(|error| error.annotate(py, at, "here", template))?;
+                let text = Cow::Owned(string.extract::<String>()?);
+                match !string.is_exact_instance_of::<PyString>()
+                    && string.is_instance(SAFEDATA.import(
+                        py,
+                        "django.utils.safestring",
+                        "SafeData",
+                    )?)? {
+                    true => ContentString::HtmlSafe(text),
+                    false => ContentString::HtmlUnsafe(text),
+                }
             }
             Self::Bool(true) => ContentString::String(Cow::Borrowed("True")),
             Self::Bool(false) => ContentString::String(Cow::Borrowed("False")),
         })
     }
+
     /// Resolve to a string, raising an error if the content is not a string or a string-like Python object
     pub fn resolve_string_strict(
         self,
         py: Python<'_>,
         template: TemplateString<'t>,
-        context: &Context,
         argument_at: SourceSpan,
         template_name: &FileName,
     ) -> Result<ContentString<'t>, PyRenderError> {
         match self {
             Self::String(content) => Ok(content),
-            Self::Py(PyContent { content, at }) if content.is_instance_of::<PyString>() => {
-                Ok(resolve_python(py, content, at, template, context)?)
+            Self::Py(PyContent { ref content, .. }) if content.is_instance_of::<PyString>() => {
+                Ok(self.resolve_string(py, template)?)
             }
             _ => Err(
                 RenderError::InvalidArgumentString(Box::new(InvalidArgumentString {
