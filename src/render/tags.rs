@@ -1187,7 +1187,7 @@ impl Include {
     ) -> Result<IncludeTemplate<'py>, PyRenderError> {
         match template_name {
             Content::String(content) => {
-                let key = IncludeTemplateKey::String(content.content().to_string());
+                let key = IncludeTemplateKey::String(content.into_raw().into_owned());
                 context
                     .get_or_insert_include(py, &self.engine, &key)
                     .map(IncludeTemplate::Template)
@@ -1438,7 +1438,7 @@ impl Extends {
         )?;
         Ok(match template_name {
             Content::String(content) => {
-                self.load_template(py, content.content().to_string(), template, context)
+                self.load_template(py, content.into_raw().into_owned(), template, context)
             }
             Content::Py(PyContent { content, .. }) => {
                 if let Ok(parent) = content.extract::<Template>() {

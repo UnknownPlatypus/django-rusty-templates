@@ -116,6 +116,13 @@ def test_relative_top_level(template_engine):
     assert template.render(context) == "Hello Lily!\n\n"
 
 
+@pytest.mark.parametrize("tag", ["include", "extends"])
+def test_filtered_template_name_is_not_escaped(engine_class, tag):
+    engine = engine_class(locmem_config({"a&b.txt": "found"}))
+    template = engine.from_string(f"{{% {tag} name|lower %}}")
+    assert template.render({"name": "A&B.txt"}) == "found"
+
+
 def test_relative_locmem_subfolder(engine_class):
     # Unlike the filesystem, locmem finds a name only if its separators match.
     templates = {

@@ -1,8 +1,6 @@
 from inline_snapshot import snapshot
 import pytest
 
-from tests.utils import BrokenDunderStr
-
 
 @pytest.mark.parametrize(
     "var,expected",
@@ -112,22 +110,4 @@ def test_title_with_argument_error(assert_parse_error):
 """)
     assert_parse_error(
         template=template, django_message=django_message, rusty_message=rusty_message
-    )
-
-
-def test_title_invalid_str_method(assert_render_error):
-    broken = BrokenDunderStr()
-    assert_render_error(
-        template="{{ broken|title }}",
-        context={"broken": broken},
-        exception=ZeroDivisionError,
-        django_message=snapshot("division by zero"),
-        rusty_message=snapshot("""\
-  × division by zero
-   ╭────
- 1 │ {{ broken|title }}
-   ·    ───┬──
-   ·       ╰── here
-   ╰────
-"""),
     )

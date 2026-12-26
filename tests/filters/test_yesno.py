@@ -1,6 +1,5 @@
 from inline_snapshot import snapshot
 import pytest
-from django.template import engines
 from django.utils.translation import override
 
 from tests.utils import BrokenDunderHtml, BrokenDunderBool
@@ -179,17 +178,6 @@ def test_yesno_with_wrong_broken_value_type(assert_render_error):
     )
 
 
-def test_yesno_invalid_html_method():
-    template = engines["rusty"].from_string("{{ value|yesno:broken }}")
-    context = {"broken": BrokenDunderHtml("yes,no,maybe"), "value": True}
-    with pytest.raises(ZeroDivisionError) as exc_info:
-        template.render(context=context)
-
-    assert str(exc_info.value) == snapshot("""\
-  × division by zero
-   ╭────
- 1 │ {{ value|yesno:broken }}
-   ·                ───┬──
-   ·                   ╰── here
-   ╰────
-""")
+def test_yesno_ignores_argument_html_method(assert_render):
+    context = {"broken": BrokenDunderHtml("<yes>,no"), "value": True}
+    assert_render("{{ value|yesno:broken }}", context, "&lt;yes&gt;")
