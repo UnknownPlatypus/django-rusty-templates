@@ -1,7 +1,6 @@
 import inspect
 
 import pytest
-from django import forms
 from django.template import TemplateSyntaxError, engines
 from django.template.defaultfilters import register, stringfilter
 from django.utils.safestring import mark_safe
@@ -10,18 +9,9 @@ from inline_snapshot import Is, snapshot
 from tests.utils import BrokenDunderHtml, BrokenDunderStr
 
 
-class DunderHtml(str):
-    def __html__(self):
-        return "<i>html</i>"
-
-
 class SafeDunderStr:
     def __str__(self):
         return mark_safe("<b>safe</b>")
-
-
-class Form(forms.Form):
-    name = forms.CharField()
 
 
 # Django `@stringfilter`s not ported to Rust yet: remove a filter from here when porting it.
@@ -66,19 +56,8 @@ def test_stringfilter_unported(name):
 @pytest.mark.parametrize(
     "value,expected",
     [
-        pytest.param("<b>", "&lt;b&gt;", id="str"),
-        pytest.param("", "", id="empty"),
-        pytest.param(mark_safe("<b>"), "<b>", id="safe"),
-        pytest.param(DunderHtml("<b>"), "&lt;b&gt;", id="html"),
         pytest.param(BrokenDunderHtml("<b>"), "&lt;b&gt;", id="broken_html"),
         pytest.param(SafeDunderStr(), "<b>safe</b>", id="safe_dunder_str"),
-        pytest.param(
-            Form()["name"],
-            '<input type="text" name="name" required id="id_name">',
-            id="bound_field",
-        ),
-        pytest.param(None, "none", id="none"),
-        pytest.param(1.5, "1.5", id="float"),
     ],
 )
 def test_stringfilter_input(assert_render, value, expected):

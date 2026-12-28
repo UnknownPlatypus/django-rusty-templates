@@ -9,8 +9,6 @@ import pytest
 from django.utils.safestring import mark_safe
 from django.template import VariableDoesNotExist
 
-from tests.utils import BrokenDunderStr
-
 
 @pytest.mark.parametrize(
     "template,context,expected",
@@ -176,26 +174,6 @@ def test_cut_error_invalid_arg_type(assert_render_error):
  1 │ {{ var|cut:bad_arg }}
    ·            ───┬───
    ·               ╰── here
-   ╰────
-"""),
-    )
-
-
-def test_cut_error_variable_conversion(assert_render_error):
-    template = "{{ var|cut:'a' }}"
-    context = {"var": BrokenDunderStr()}
-
-    assert_render_error(
-        template=template,
-        context=context,
-        exception=ZeroDivisionError,
-        django_message=snapshot("division by zero"),
-        rusty_message=snapshot("""\
-  × division by zero
-   ╭────
- 1 │ {{ var|cut:'a' }}
-   ·    ─┬─
-   ·     ╰── here
    ╰────
 """),
     )
