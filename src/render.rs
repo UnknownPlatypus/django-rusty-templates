@@ -49,17 +49,13 @@ impl<'t, 'py> ResolveContent<'t, 'py> {
         context: &Context,
         string_if_invalid: StringIfInvalid<'t>,
     ) -> RenderResult<'t> {
-        match self {
-            ResolveContent::Content(content) => Ok(content.render(py, template, context)?),
-            ResolveContent::Missing(variable) => {
-                let content = string_if_invalid.format(variable);
-                let content = match context.autoescape {
-                    true => ContentString::HtmlUnsafe(content),
-                    false => ContentString::String(content),
-                };
-                Ok(content.content())
-            }
-        }
+        let content = match self {
+            Self::Content(content) => content,
+            Self::Missing(variable) => Content::String(ContentString::HtmlUnsafe(
+                string_if_invalid.format(variable),
+            )),
+        };
+        Ok(content.render(py, template, context)?)
     }
 }
 

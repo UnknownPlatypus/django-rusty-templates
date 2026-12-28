@@ -451,13 +451,6 @@ pub enum ContentString<'t> {
 }
 
 impl<'t, 'py> ContentString<'t> {
-    pub fn content(self) -> Cow<'t, str> {
-        match self {
-            Self::String(content) | Self::HtmlSafe(content) => content,
-            Self::HtmlUnsafe(content) => Cow::Owned(encode_quoted_attribute(&content).to_string()),
-        }
-    }
-
     pub fn as_raw(&self) -> &Cow<'t, str> {
         match self {
             Self::String(content) | Self::HtmlSafe(content) | Self::HtmlUnsafe(content) => content,
@@ -573,7 +566,7 @@ fn render_value_in_context<'t>(value: ContentString<'t>, context: &Context) -> C
         ContentString::String(content) | ContentString::HtmlSafe(content) => content,
         ContentString::HtmlUnsafe(content) => match context.autoescape {
             true => Cow::Owned(encode_quoted_attribute(&content).to_string()),
-            false => Cow::Owned(content.into()),
+            false => content,
         },
     }
 }
@@ -613,12 +606,8 @@ impl<'t, 'py> Content<'t, 'py> {
                     .str()
                     .map_err(|error| error.annotate(py, at, "here", template))?;
                 let text = Cow::Owned(string.extract::<String>()?);
-                match !string.is_exact_instance_of::<PyString>()
-                    && string.is_instance(SAFEDATA.import(
-                        py,
-                        "django.utils.safestring",
-                        "SafeData",
-                    )?)? {
+                let safe_data = SAFEDATA.import(py, "django.utils.safestring", "SafeData")?;
+                match !string.is_exact_instance_of::<PyString>() && string.is_instance(safe_data)? {
                     true => ContentString::HtmlSafe(text),
                     false => ContentString::HtmlUnsafe(text),
                 }
@@ -782,9 +771,6 @@ impl<'t, 'py> Content<'t, 'py> {
         }
     }
 }
-pub trait IntoOwnedContent<'t, 'py> {
-    fn into_content(self) -> Content<'t, 'py>;
-}
 
 pub trait AsBorrowedContent<'a, 't, 'py>
 where
@@ -799,17 +785,5 @@ where
 {
     fn as_content(&'a self) -> Content<'t, 'py> {
         Content::String(ContentString::String(Cow::Borrowed(self)))
-    }
-}
-
-impl<'t, 'py> IntoOwnedContent<'t, 'py> for String {
-    fn into_content(self) -> Content<'t, 'py> {
-        Content::String(ContentString::String(Cow::Owned(self)))
-    }
-}
-
-impl<'t, 'py> IntoOwnedContent<'t, 'py> for Cow<'t, str> {
-    fn into_content(self) -> Content<'t, 'py> {
-        Content::String(ContentString::String(self))
     }
 }

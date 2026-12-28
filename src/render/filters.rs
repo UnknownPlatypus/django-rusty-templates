@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use html_escape::encode_quoted_attribute_to_string;
+use html_escape::encode_quoted_attribute;
 use num_traits::{ToPrimitive, Zero};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -44,7 +44,6 @@ impl Resolve for Filter {
             failures,
             string_if_invalid,
         )? {
-            ResolveContent::Content(content) => content,
             ResolveContent::Missing(_)
                 if failures == ResolveFailures::IgnoreVariableDoesNotExist =>
             {
@@ -53,9 +52,11 @@ impl Resolve for Filter {
                     at: self.all_at,
                 })
             }
-            ResolveContent::Missing(_) if !string_if_invalid.is_set() => "".as_content(),
             // Django skips the filters when `string_if_invalid` is set.
-            missing @ ResolveContent::Missing(_) => return Ok(missing),
+            missing @ ResolveContent::Missing(_) if string_if_invalid.is_set() => {
+                return Ok(missing);
+            }
+            left => left.into_content(),
         };
         let filter: &dyn ResolveFilter = match &self.filter {
             FilterType::Add(filter) => filter,
@@ -126,9 +127,7 @@ impl<T: StringFilter> ResolveFilter for T {
 }
 
 fn escape(value: &str) -> Cow<'static, str> {
-    let mut encoded = String::new();
-    encode_quoted_attribute_to_string(value, &mut encoded);
-    Cow::Owned(encoded)
+    Cow::Owned(encode_quoted_attribute(value).into_owned())
 }
 
 impl StringFilter for AddSlashesFilter {
@@ -246,10 +245,6 @@ impl ResolveFilter for CenterFilter {
     }
 }
 
-fn cut(source: Cow<'_, str>, value: &str) -> String {
-    source.replace(value, "")
-}
-
 impl ResolveFilter for CutFilter {
     fn resolve<'t, 'py>(
         &self,
@@ -280,7 +275,7 @@ impl ResolveFilter for CutFilter {
             content => content,
         };
         Ok(ResolveContent::Content(
-            content.map_content(|content| cut(content, &arg).into()),
+            content.map_content(|content| content.replace(&*arg, "").into()),
         ))
     }
 }
@@ -349,8 +344,8 @@ impl ResolveFilter for DateFilter {
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         let fmt = match &self.argument {
-            Some(arg) => arg
-                .resolve(
+            Some(arg) => Some(
+                arg.resolve(
                     py,
                     template,
                     template_name,
@@ -360,10 +355,8 @@ impl ResolveFilter for DateFilter {
                 )?
                 .expect_content("missing argument in context should already have raised")
                 .to_py(py),
-            None => {
-                let get_format = GET_FORMAT.import(py, "django.utils.formats", "get_format")?;
-                get_format.call1(("DATE_FORMAT",))?
-            }
+            ),
+            None => None,
         };
 
         let value = variable.to_py(py);
@@ -376,6 +369,12 @@ impl ResolveFilter for DateFilter {
             return Ok(ResolveContent::Content("".as_content()));
         }
 
+        let fmt = match fmt {
+            Some(fmt) => fmt,
+            None => GET_FORMAT
+                .import(py, "django.utils.formats", "get_format")?
+                .call1(("DATE_FORMAT",))?,
+        };
         let date_format_fn = DATE_FORMAT.import(py, "django.utils.dateformat", "format")?;
 
         let formatted = match date_format_fn.call1((value, fmt)) {
@@ -595,6 +594,8 @@ impl ResolveFilter for LengthFilter {
     ) -> ResolveResult<'t, 'py> {
         let len = match variable {
             Content::String(s) => s.as_raw().chars().count(),
+            // `len(None)` would raise an exception only to discard it.
+            Content::Py(PyContent { content: obj, .. }) if obj.is_none() => 0,
             Content::Py(PyContent { content: obj, .. }) => obj.len().unwrap_or(0),
             Content::Int(_) | Content::Float(_) | Content::Bool(_) => 0,
         };
@@ -897,9 +898,8 @@ impl ResolveFilter for WordwrapFilter {
         };
 
         let text = variable.resolve_string(py, template)?;
-        let wrapped = wordwrap(text.as_raw(), width);
         Ok(ResolveContent::Content(
-            text.map_content(|_| Cow::Owned(wrapped)),
+            text.map_content(|text| wordwrap(&text, width).into()),
         ))
     }
 }
