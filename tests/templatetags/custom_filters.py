@@ -1,6 +1,8 @@
 from django import template
+from django.utils.html import conditional_escape
 
 register = template.Library()
+register.filter(conditional_escape)
 
 
 @register.filter

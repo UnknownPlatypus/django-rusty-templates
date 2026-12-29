@@ -53,6 +53,23 @@ def test_render_for_loop_missing_filter_variable(assert_render):
     assert_render(template=template, context={}, expected="[a][b]")
 
 
+def test_render_for_loop_number_from_filter(assert_render_error):
+    assert_render_error(
+        template="{% for x in items|length %}{% endfor %}",
+        context={"items": [1]},
+        exception=TypeError,
+        django_message=snapshot("'int' object is not iterable"),
+        rusty_message=snapshot("""\
+  × 'int' object is not iterable
+   ╭────
+ 1 │ {% for x in items|length %}{% endfor %}
+   ·             ──────┬─────
+   ·                   ╰── here
+   ╰────
+"""),
+    )
+
+
 def test_render_for_loop_numeric():
     template = "{% for x in 1 %}{{ x }}{% endfor %}"
     django_template = engines["django"].from_string(template)

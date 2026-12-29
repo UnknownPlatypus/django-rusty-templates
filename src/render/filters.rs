@@ -4,7 +4,7 @@ use html_escape::encode_quoted_attribute;
 use num_traits::{ToPrimitive, Zero};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDate, PyDateTime, PyTime};
+use pyo3::types::{PyDate, PyDateTime, PyString, PyTime};
 
 use crate::error::{AnnotatePyErr, PyRenderError, RenderError};
 use crate::filters::{
@@ -531,8 +531,8 @@ impl ResolveFilter for ExternalFilter {
         };
         let filter = self.filter.bind(py);
         let value = match arg {
-            Some(arg) => filter.call1((variable, arg))?,
-            None => filter.call1((variable,))?,
+            Some(arg) => filter.call1((variable.to_py(py), arg.to_py(py)))?,
+            None => filter.call1((variable.to_py(py),))?,
         };
         Ok(ResolveContent::Content(Content::Py(PyContent {
             content: value,
@@ -557,19 +557,30 @@ impl ResolveFilter for LastFilter {
         _context: &mut Context,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let obj = match variable {
-            Content::String(string) => {
-                return Ok(ResolveContent::Content(string.map_content(|string| {
-                    string
-                        .chars()
-                        .next_back()
-                        .map_or_else(String::new, String::from)
-                        .into()
-                })));
+        let string = match variable {
+            Content::String(string) => string,
+            Content::Py(PyContent { ref content, .. }) if content.is_instance_of::<PyString>() => {
+                variable.resolve_string(py, template)?
             }
-            variable => variable.to_py(py),
+            variable => return self.last_item(&variable.to_py(py), template),
         };
+        Ok(ResolveContent::Content(string.map_content(|string| {
+            string
+                .chars()
+                .next_back()
+                .map_or_else(String::new, String::from)
+                .into()
+        })))
+    }
+}
 
+impl LastFilter {
+    fn last_item<'t, 'py>(
+        &self,
+        obj: &Bound<'py, PyAny>,
+        template: TemplateString<'t>,
+    ) -> ResolveResult<'t, 'py> {
+        let py = obj.py();
         match obj.get_item(-1) {
             Ok(last) => Ok(ResolveContent::Content(Content::Py(PyContent {
                 content: last,

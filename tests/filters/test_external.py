@@ -35,6 +35,11 @@ def test_load_and_render_multiple_filter_libraries(assert_render):
     assert_render(template=template, context={"num": 2}, expected="16")
 
 
+def test_filter_receives_safe_string(assert_render):
+    template = "{% load custom_filters %}{{ a|safe|conditional_escape }}"
+    assert_render(template, {"a": "<b>"}, "<b>")
+
+
 def test_resolve_filter_arg_error(assert_render_error):
     django_message = snapshot("Failed lookup for key [1b] in 3")
     rusty_message = snapshot("""\

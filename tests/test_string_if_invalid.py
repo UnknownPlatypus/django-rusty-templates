@@ -100,6 +100,12 @@ def silent():
             {},
         ),
         (
+            "{% load double from custom_tags %}{% double foo.missing %}",
+            "INVALID",
+            "INVALIDINVALID",
+            {"foo": None},
+        ),
+        (
             "{% load double from custom_tags %}{% double missing %}",
             "%s",
             "missingmissing",

@@ -1049,16 +1049,6 @@ impl Render for For {
                 .render(py, template, template_name, context, string_if_invalid);
         };
         match iterable {
-            Content::Py(PyContent {
-                content: iterable, ..
-            }) => self.render_python(
-                &iterable,
-                py,
-                template,
-                template_name,
-                context,
-                string_if_invalid,
-            ),
             Content::String(s) => self.render_string(
                 s.as_raw(),
                 py,
@@ -1067,9 +1057,14 @@ impl Render for For {
                 context,
                 string_if_invalid,
             ),
-            Content::Float(_) | Content::Int(_) | Content::Bool(_) => {
-                unreachable!("float, int and bool literals are not iterable")
-            }
+            iterable => self.render_python(
+                &iterable.to_py(py),
+                py,
+                template,
+                template_name,
+                context,
+                string_if_invalid,
+            ),
         }
     }
 }
@@ -1326,19 +1321,14 @@ impl Render for Include {
         let include = self.get_template(included_template_name, py, template, context)?;
         let mut kwargs = Vec::with_capacity(self.kwargs.len());
         for (at, element) in &self.kwargs {
-            let value = match element.resolve(
+            let value = build_arg(
                 py,
                 template,
                 template_name,
                 context,
-                ResolveFailures::StringIfInvalid,
+                element,
                 string_if_invalid,
-            )? {
-                ResolveContent::Content(value) => value.to_py(py),
-                ResolveContent::Missing(variable) => {
-                    PyString::new(py, &string_if_invalid.format(variable)).into_any()
-                }
-            };
+            )?;
             kwargs.push((template.content(*at), value));
         }
         let rendered = match self.only {
@@ -1449,7 +1439,8 @@ impl Extends {
             Content::String(content) => {
                 self.load_template(py, content.into_raw().into_owned(), template, context)
             }
-            Content::Py(PyContent { content, .. }) => {
+            content => {
+                let content = content.to_py(py);
                 if let Ok(parent) = content.extract::<Template>() {
                     Ok(parent)
                 } else if let Ok(content) = content.cast::<PyString>() {
@@ -1476,7 +1467,6 @@ impl Extends {
                     }
                 }
             }
-            _ => unreachable!(),
         }?)
     }
 }
@@ -1658,7 +1648,7 @@ fn build_arg<'py>(
         template,
         template_name,
         context,
-        ResolveFailures::Raise,
+        ResolveFailures::StringIfInvalid,
         string_if_invalid,
     )? {
         ResolveContent::Content(arg) => arg.to_py(py),
@@ -1692,19 +1682,15 @@ fn build_kwargs<'py>(
 ) -> Result<Bound<'py, PyDict>, PyRenderError> {
     let py_kwargs = PyDict::new(py);
     for (key, value) in kwargs {
-        match value.resolve(
+        let value = build_arg(
             py,
             template,
             template_name,
             context,
-            ResolveFailures::Raise,
+            value,
             string_if_invalid,
-        )? {
-            ResolveContent::Content(value) => py_kwargs.set_item(key, value)?,
-            ResolveContent::Missing(variable) => {
-                py_kwargs.set_item(key, string_if_invalid.format(variable))?;
-            }
-        }
+        )?;
+        py_kwargs.set_item(key, value)?;
     }
     Ok(py_kwargs)
 }

@@ -108,5 +108,9 @@ def test_last_missing_variable(assert_render):
     )
 
 
-def test_last_keeps_safe(assert_render):
-    assert_render("{{ a|safe|last }}", {"a": "a<"}, "<")
+@pytest.mark.parametrize(
+    "template,value",
+    [("{{ a|safe|last }}", "a<"), ("{{ a|last }}", mark_safe("a<"))],
+)
+def test_last_keeps_safe(assert_render, template, value):
+    assert_render(template, {"a": value}, "<")

@@ -627,6 +627,25 @@ def test_extends_missing_template_variable(assert_render_error):
     )
 
 
+def test_extends_number_from_filter(assert_render_error):
+    assert_render_error(
+        template="{% extends items|length %}",
+        context={"items": [1]},
+        exception=TypeError,
+        django_message=snapshot(
+            "join() argument must be str, bytes, or os.PathLike object, not 'int'"
+        ),
+        rusty_message=snapshot("""\
+  × Included template name must be a string or iterable of strings.
+   ╭────
+ 1 │ {% extends items|length %}
+   ·            ──────┬─────
+   ·                  ╰── invalid template name: 1
+   ╰────
+"""),
+    )
+
+
 def test_extends_invalid_variable(assert_render_error):
     template = "{% extends template_name %}"
     django_message = snapshot(
