@@ -293,6 +293,10 @@ def test_lorem_variable_count_plain(render_output):
     assert len(output.split(" ")) == 4
 
 
+def test_lorem_missing_filter_variable(assert_render):
+    assert_render("{% lorem missing|wordcount w %}", {}, "")
+
+
 def test_lorem_missing_variable_defaults_to_one(render_output):
     template = "{% lorem missing_var w %}"
     output = render_output(template=template, context={})

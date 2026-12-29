@@ -48,6 +48,11 @@ def test_render_for_loop_translated_string(assert_render):
     assert_render(template=template, context={}, expected="y")
 
 
+def test_render_for_loop_missing_filter_variable(assert_render):
+    template = "{% for x in missing|default_if_none:'ab' %}[{{ x }}]{% endfor %}"
+    assert_render(template=template, context={}, expected="[a][b]")
+
+
 def test_render_for_loop_numeric():
     template = "{% for x in 1 %}{{ x }}{% endfor %}"
     django_template = engines["django"].from_string(template)

@@ -216,8 +216,8 @@ impl ResolveFilter for CenterFilter {
             )?
             .expect_content("missing argument in context should already have raised");
 
-        let size = arg.resolve_usize(self.argument.at, template_name, template.0)?;
         let content = variable.resolve_string(py, template)?;
+        let size = arg.resolve_usize(self.argument.at, template_name, template.0)?;
 
         // Python's `str.center` counts characters, not bytes.
         let length = content.as_raw().chars().count();
@@ -557,7 +557,18 @@ impl ResolveFilter for LastFilter {
         _context: &mut Context,
         _string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
-        let obj = variable.to_py(py);
+        let obj = match variable {
+            Content::String(string) => {
+                return Ok(ResolveContent::Content(string.map_content(|string| {
+                    string
+                        .chars()
+                        .next_back()
+                        .map_or_else(String::new, String::from)
+                        .into()
+                })));
+            }
+            variable => variable.to_py(py),
+        };
 
         match obj.get_item(-1) {
             Ok(last) => Ok(ResolveContent::Content(Content::Py(PyContent {
@@ -879,8 +890,12 @@ impl ResolveFilter for WordwrapFilter {
             )?
             .expect_content("missing argument in context should already have raised");
 
-        // Check for negative values before converting to usize
-        if let Some(bigint) = arg.to_bigint()
+        let text = variable.resolve_string(py, template)?;
+
+        // Check for negative values before converting to usize.
+        // Like Python's `textwrap`, an empty text accepts any width.
+        if !text.as_raw().is_empty()
+            && let Some(bigint) = arg.to_bigint()
             && let Some(n) = bigint.to_isize()
             && n <= 0
         {
@@ -897,7 +912,6 @@ impl ResolveFilter for WordwrapFilter {
             Err(e) => return Err(e),
         };
 
-        let text = variable.resolve_string(py, template)?;
         Ok(ResolveContent::Content(
             text.map_content(|text| wordwrap(&text, width).into()),
         ))

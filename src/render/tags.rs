@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use miette::NamedSource;
@@ -1040,7 +1040,7 @@ impl Render for For {
             template,
             template_name,
             context,
-            ResolveFailures::Raise,
+            ResolveFailures::IgnoreVariableDoesNotExist,
             string_if_invalid,
         )?
         else {
@@ -1324,28 +1324,27 @@ impl Render for Include {
             string_if_invalid,
         )?;
         let include = self.get_template(included_template_name, py, template, context)?;
+        let mut kwargs = Vec::with_capacity(self.kwargs.len());
+        for (at, element) in &self.kwargs {
+            let value = match element.resolve(
+                py,
+                template,
+                template_name,
+                context,
+                ResolveFailures::StringIfInvalid,
+                string_if_invalid,
+            )? {
+                ResolveContent::Content(value) => value.to_py(py),
+                ResolveContent::Missing(variable) => {
+                    PyString::new(py, &string_if_invalid.format(variable)).into_any()
+                }
+            };
+            kwargs.push((template.content(*at), value));
+        }
         let rendered = match self.only {
             false => {
-                let mut names = Vec::new();
-                let mut values = Vec::new();
-                for (at, element) in &self.kwargs {
-                    let key = template.content(*at);
-                    names.push(key);
-
-                    match element.resolve(
-                        py,
-                        template,
-                        template_name,
-                        context,
-                        ResolveFailures::IgnoreVariableDoesNotExist,
-                        string_if_invalid,
-                    )? {
-                        ResolveContent::Content(value) => values.push(value.to_py(py)),
-                        ResolveContent::Missing(_) => values.push(PyString::new(py, "").into_any()),
-                    }
-                }
-                for (key, value) in names.iter().zip(values) {
-                    context.append(key.to_string(), value);
+                for (key, value) in &kwargs {
+                    context.append(key.to_string(), value.clone());
                 }
                 let rendered = include
                     .render(
@@ -1356,26 +1355,16 @@ impl Render for Include {
                         template_name,
                     )
                     .map(|content| Cow::Owned(content.into_owned()));
-                for key in names {
+                for (key, _) in kwargs {
                     context.pop_variable(key);
                 }
                 rendered
             }
             true => {
-                let mut inner_context = HashMap::new();
-                for (at, element) in &self.kwargs {
-                    let key = template.content(*at).to_string();
-                    if let ResolveContent::Content(value) = element.resolve(
-                        py,
-                        template,
-                        template_name,
-                        context,
-                        ResolveFailures::IgnoreVariableDoesNotExist,
-                        string_if_invalid,
-                    )? {
-                        inner_context.insert(key, value.to_py(py).unbind());
-                    }
-                }
+                let inner_context = kwargs
+                    .into_iter()
+                    .map(|(key, value)| (key.to_string(), value.unbind()))
+                    .collect();
                 let request = context
                     .request
                     .as_ref()
@@ -1961,7 +1950,7 @@ impl Render for Lorem {
             template,
             template_name,
             context,
-            ResolveFailures::IgnoreVariableDoesNotExist,
+            ResolveFailures::StringIfInvalid,
             string_if_invalid,
         )?;
         let val = match count_content {

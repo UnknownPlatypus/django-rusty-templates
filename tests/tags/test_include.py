@@ -708,6 +708,12 @@ def test_include_missing_filter_variable(assert_render_error):
     )
 
 
+def test_include_with_missing_filter_variable(engine_class):
+    engine = engine_class(locmem_config({"a.txt": "[{{ a }}]"}))
+    template = engine.from_string("{% include 'a.txt' with a=missing|lower %}")
+    assert template.render({}) == "[]"
+
+
 def test_include_empty_filter_variable(assert_render_error):
     template = "{% include empty|lower %}"
     django_message = snapshot("No template names provided")

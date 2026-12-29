@@ -106,3 +106,7 @@ def test_last_missing_variable(assert_render):
         context={},
         expected="",
     )
+
+
+def test_last_keeps_safe(assert_render):
+    assert_render("{{ a|safe|last }}", {"a": "a<"}, "<")

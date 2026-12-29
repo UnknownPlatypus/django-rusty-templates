@@ -358,6 +358,10 @@ def test_wordwrap_width_from_python_variable(assert_render_error):
     )
 
 
+def test_wordwrap_empty_text_accepts_any_width(assert_render):
+    assert_render("{{ missing|wordwrap:0 }}", {}, "")
+
+
 def test_wordwrap_missing_width_argument(assert_render_error):
     django_message = snapshot(
         "Failed lookup for key [width] in [{'True': True, 'False': False, 'None': None}, {'text': 'hello'}]"
