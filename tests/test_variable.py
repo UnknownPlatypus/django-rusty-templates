@@ -327,7 +327,12 @@ class Lookups:
 
 
 @pytest.mark.parametrize(
-    "template", ["{{ foo.silent_key }}", "{{ foo.silent_method }}"]
+    "template",
+    [
+        "{{ foo.silent_key }}",
+        "{{ foo.silent_method }}",
+        "{% if foo.silent_key|lower %}shown{% endif %}",
+    ],
 )
 def test_render_silent_variable_failure(assert_render, template):
     assert_render(template=template, context={"foo": Lookups()}, expected="")

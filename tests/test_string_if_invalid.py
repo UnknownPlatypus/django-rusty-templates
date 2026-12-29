@@ -1,8 +1,13 @@
 import pytest
+from django.core.exceptions import ObjectDoesNotExist
 from django.template.backends.django import DjangoTemplates
 from inline_snapshot import snapshot
 
 from .conftest import locmem_config
+
+
+def silent():
+    raise ObjectDoesNotExist
 
 
 @pytest.mark.parametrize(
@@ -18,6 +23,7 @@ from .conftest import locmem_config
             "<b>missing</b>",
             {},
         ),
+        ("{{ silent|lower }}", "INVALID %s", "invalid %s", {"silent": silent}),
         ("{{ missing|capfirst }}", "invalid", "invalid", {}),
         ("{{ missing|capfirst }}", "%s", "missing", {}),
         ("[{{ missing|center:3 }}]", "", "[   ]", {}),

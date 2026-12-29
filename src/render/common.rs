@@ -94,51 +94,63 @@ fn resolve_lookups<'t, 'py>(
     template_name: &'t FileName,
     context: &Context,
     failures: ResolveFailures,
+    string_if_invalid: StringIfInvalid<'t>,
 ) -> ResolveResult<'t, 'py> {
     let missing = || Ok(ResolveContent::Missing(template.content(at)));
+    // Unlike a missing variable, a silent failure is a string that filters receive.
     // See <https://github.com/django/django/blob/stable/5.2.x/django/template/base.py#L941-L953>
-    let silence = |result: PyResult<Option<Bound<'py, PyAny>>>, part_at: At| {
-        result.or_else(|err| {
-            let silent = intern!(py, "silent_variable_failure");
-            if has_truthy_attr(err.value(py).as_any(), silent).unwrap_or(false) {
-                Ok(None)
-            } else {
-                Err(err.annotate(py, part_at, "here", template))
-            }
-        })
+    let invalid = || {
+        Ok(ResolveContent::Content(Content::String(
+            ContentString::HtmlUnsafe(Cow::Borrowed(string_if_invalid.as_str())),
+        )))
+    };
+    let fail = |err: PyErr, part_at: At| {
+        let silent = intern!(py, "silent_variable_failure");
+        match has_truthy_attr(err.value(py).as_any(), silent).unwrap_or(false) {
+            true => invalid(),
+            false => Err(err.annotate(py, part_at, "here", template).into()),
+        }
     };
     let mut parts = PartsIterator::new(template, at);
     let (first, mut object_at) = parts.next().expect("Variable names cannot be empty");
     let Some(variable) = context.get(first) else {
         return missing();
     };
-    let Some(mut variable) = silence(resolve_callable(variable.bind(py).clone()), object_at)?
-    else {
-        return missing();
+    let mut variable = match resolve_callable(variable.bind(py).clone()) {
+        Ok(Some(variable)) => variable,
+        Ok(None) => return invalid(),
+        Err(err) => return fail(err, object_at),
     };
 
     for (part, key_at) in parts {
-        let Some(found) = silence(lookup(&variable, part), key_at)? else {
-            return match failures {
-                ResolveFailures::Raise => Err(RenderError::VariableDoesNotExist(Box::new(
-                    InnerVariableDoesNotExist {
-                        key: part.to_string(),
-                        object: variable.to_string(),
-                        key_at: key_at.into(),
-                        object_at: Some(object_at.into()),
-                        src: NamedSource::new(template_name.template_name(), template.to_string()),
-                    },
-                ))
-                .into()),
-                ResolveFailures::StringIfInvalid | ResolveFailures::IgnoreVariableDoesNotExist => {
-                    missing()
-                }
-            };
+        let found = match lookup(&variable, part) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return match failures {
+                    ResolveFailures::Raise => Err(RenderError::VariableDoesNotExist(Box::new(
+                        InnerVariableDoesNotExist {
+                            key: part.to_string(),
+                            object: variable.to_string(),
+                            key_at: key_at.into(),
+                            object_at: Some(object_at.into()),
+                            src: NamedSource::new(
+                                template_name.template_name(),
+                                template.to_string(),
+                            ),
+                        },
+                    ))
+                    .into()),
+                    ResolveFailures::StringIfInvalid
+                    | ResolveFailures::IgnoreVariableDoesNotExist => missing(),
+                };
+            }
+            Err(err) => return fail(err, key_at),
         };
-        let Some(found) = silence(resolve_callable(found), key_at)? else {
-            return missing();
+        variable = match resolve_callable(found) {
+            Ok(Some(found)) => found,
+            Ok(None) => return invalid(),
+            Err(err) => return fail(err, key_at),
         };
-        variable = found;
         object_at.1 += key_at.1 + 1;
     }
     Ok(ResolveContent::Content(Content::Py(PyContent {
@@ -158,9 +170,15 @@ impl Resolve for Variable {
         string_if_invalid: StringIfInvalid<'t>,
     ) -> ResolveResult<'t, 'py> {
         match self {
-            Self::Variable(at) => {
-                resolve_lookups(py, *at, template, template_name, context, failures)
-            }
+            Self::Variable(at) => resolve_lookups(
+                py,
+                *at,
+                template,
+                template_name,
+                context,
+                failures,
+                string_if_invalid,
+            ),
             Self::ForVariable(for_variable) => for_variable.resolve(
                 py,
                 template,

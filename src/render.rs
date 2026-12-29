@@ -73,6 +73,12 @@ impl<'t> StringIfInvalid<'t> {
         }
     }
 
+    pub fn as_str(self) -> &'t str {
+        match self {
+            Self::Plain(s) | Self::Format(s) => s,
+        }
+    }
+
     pub fn is_set(&self) -> bool {
         !matches!(self, Self::Plain(""))
     }
